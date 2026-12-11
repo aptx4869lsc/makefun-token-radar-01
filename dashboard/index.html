@@ -10,106 +10,64 @@
 <body>
 <a class="skip" href="#board">Skip to the ranked board</a>
 
-<header class="topbar">
-  <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
-    <div>
-      <h1>Token launch radar</h1>
-      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stays as it is.</p>
-    </div>
-  </div>
-  <div class="controls">
-    <label class="search">
-      <span class="sr-only">Filter protocols by name</span>
-      <input id="q" type="search" placeholder="Filter by name or slug" autocomplete="off">
-    </label>
-    <select id="cat" aria-label="Filter by category">
-      <option value="">All categories</option>
-    </select>
-    <button id="reset" type="button">Reset</button>
+<header class="hero">
+  <div class="hero-inner">
+    <p class="eyebrow">Pre-token radar</p>
+    <h1>What the record is worth, and how to farm it</h1>
+    <p class="lede">
+      Every protocol below has no token yet. The board prices what its record
+      would be worth if nothing changed, then hands you the moves to farm it
+      before or after a token is issued.
+    </p>
+    <div class="hero-stats" id="hero-stats"></div>
   </div>
 </header>
 
 <main id="board" class="board">
-  <section class="ledger" aria-labelledby="ledger-title">
-    <div class="ledger-head">
-      <h2 id="ledger-title">The ranked ledger</h2>
-      <p class="ledger-note">
-        <span id="row-count">0</span> protocols on the board.
-        Implied value is the entry's own claim from the sealed snapshot &mdash; not a forecast of a launch.
-      </p>
-    </div>
-    <div class="table-wrap">
-      <table class="rows">
-        <caption class="sr-only">Ranked pre-token protocols with implied value and farm plan</caption>
-        <thead>
-          <tr>
-            <th scope="col" class="c-rank">#</th>
-            <th scope="col">Protocol</th>
-            <th scope="col" class="c-cat">Category</th>
-            <th scope="col" class="c-val">Implied value (USD)</th>
-            <th scope="col" class="c-tvl">TVL</th>
-            <th scope="col" class="c-age">Age</th>
-            <th scope="col" class="c-farm">Farm plan</th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-    </div>
-    <p id="empty" class="empty" hidden>No protocol matches that filter.</p>
+  <section class="toolbar" aria-label="Board controls">
+    <input id="search" type="search" placeholder="Filter by name or slug" autocomplete="off">
+    <select id="category" aria-label="Filter by category">
+      <option value="">All categories</option>
+    </select>
+    <select id="sort" aria-label="Sort order">
+      <option value="value">Highest implied value</option>
+      <option value="rank">Board rank</option>
+      <option value="name">Name A&ndash;Z</option>
+    </select>
+    <span class="count" id="count"></span>
   </section>
 
-  <aside class="radar-panel" aria-labelledby="radar-title">
-    <h2 id="radar-title">How the board is scored</h2>
-    <p class="radar-lede">
-      Every row is a pre-token protocol from the sealed snapshot. The model weighs
-      what the record already carries: capital locked in, how long it has been running,
-      and how many watchers show up. A protocol nobody watches is worth less than the
-      same TVL watched by many.
-    </p>
-    <dl class="radar-facts">
-      <div><dt>TVL share</dt><dd>Most of the weight. Capital already committed is the record's spine.</dd></div>
-      <div><dt>Age</dt><dd>Older protocols earn a steadier multiple on the same TVL.</dd></div>
-      <div><dt>Watchers</dt><dd>Attention multiplies value; a silent protocol is discounted.</dd></div>
-      <div><dt>Category</dt><dd>Launch venues and lending books carry different premia.</dd></div>
-    </dl>
-    <p class="radar-caveat">
-      Implied value is what the record is worth if it stays as it is. It is not a
-      prediction of a token, a date, or a price. The farm plan is what a reader
-      should do before or after an issuance &mdash; not advice to buy anything.
-    </p>
-  </aside>
+  <p class="model-note">
+    Model: TVL carries most of the weight; age and category modulate it. A
+    protocol nobody watches is worth less than the same TVL watched by many.
+    Implied value is this board&#39;s own claim, not make.fun&#39;s.
+  </p>
+
+  <table class="rows">
+    <thead>
+      <tr>
+        <th class="col-rank" scope="col">#</th>
+        <th class="col-name" scope="col">Protocol</th>
+        <th class="col-cat" scope="col">Category</th>
+        <th class="col-val" scope="col">Implied value</th>
+        <th class="col-act" scope="col"><span class="sr-only">Farm plan</span></th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="empty" id="empty" hidden>No protocol matches that filter.</p>
 </main>
 
-<div id="drawer" class="drawer" hidden>
-  <div class="drawer-scrim" data-close></div>
-  <section class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
-    <header class="drawer-head">
-      <div>
-        <p class="drawer-kicker" id="drawer-kicker">Protocol</p>
-        <h2 id="drawer-title">Name</h2>
-        <p class="drawer-slug" id="drawer-slug">slug</p>
-      </div>
-      <button class="drawer-close" type="button" data-close aria-label="Close details">&times;</button>
-    </header>
-    <div class="drawer-stats" id="drawer-stats"></div>
-    <h3 class="drawer-sub">Farm plan</h3>
-    <ol class="farm-steps" id="drawer-steps"></ol>
-    <p class="drawer-note">
-      Steps are drawn from the protocol's own record in the snapshot. They describe
-      what a reader could do to farm the protocol &mdash; not a solicitation.
-    </p>
-  </section>
-</div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Farm plan</h2>
+    <button id="drawer-close" type="button" aria-label="Close farm plan">&times;</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
 
 <footer class="foot">
-  <p>
-    Board data: <code>/output/board.json</code> &middot; Dashboard data: <code>data.js</code> &middot;
-    Dossier: <code>/output/dossier.json</code>.
-  </p>
-  <p class="foot-note">
-    Static page, no framework, no network. Same snapshot always yields the same board.
-  </p>
+  <p>Static page, no framework, no network. Data comes from <code>data.js</code>.</p>
 </footer>
 
 <script src="data.js"></script>
