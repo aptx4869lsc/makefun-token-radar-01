@@ -58,12 +58,12 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-const dossier = buildDossier(out, {
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   text_max_bytes: TEXT_MAX_BYTES,
   screenshots: SCREENSHOT_CAPS,
   image_name: IMAGE_NAME,
-});
-writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2) + '\n');
+}));
 
-process.stdout.write(`token radar: ${board.length} protocols ranked, dossier written\n`);
+process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
