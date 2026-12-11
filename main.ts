@@ -1,9 +1,14 @@
-// Token Launch Radar — deterministic scoring entry (Node 22, stdlib only).
+// A working token-radar-01 entry (Node 22, standard library only).
 //
-// Reads /input/snapshot.json (or MAKEFUN_INPUT_DIR), scores every pre-token
-// protocol with the model in lib/model.ts, writes the ranked board to
-// /output/board.json, copies dashboard/ to /output, and writes
-// /output/dossier.json with the vendored make.fun library.
+// The program reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
+// pre-token protocol with the model in lib/model.ts, writes the ranked board to /output/board.json, and
+// copies this repository's dashboard/ and screenshots/ to /output. Last, it writes /output/dossier.json,
+// the summary the judge reads, with the vendored make.fun library.
+//
+// The dashboard is a static page, no framework and no network: dashboard/index.html, dashboard/app.css
+// and dashboard/app.js read /output/data.js, which this program writes from the same board. A starting
+// point, not a winner: it covers the watchlist, states the model and gives every protocol a farm plan.
+// Change the model, the page or the plan; keep the gate's shape.
 //
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
@@ -56,38 +61,31 @@ function copyFiles(from: string, to: string): string[] {
   const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
-    const src = join(from, name);
-    if (!statSync(src).isFile()) continue;
-    copyFileSync(src, join(to, name));
+    const path = join(from, name);
+    if (!statSync(path).isFile()) continue;
+    copyFileSync(path, join(to, name));
     copied.push(name);
   }
   return copied;
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-
-const screenshots = join(here, 'screenshots');
-if (existsSync(screenshots)) {
-  const names = readdirSync(screenshots).filter((n) => IMAGE_NAME.test(n));
-  if (names.length > SCREENSHOT_CAPS.max) {
-    process.stderr.write(`token radar: too many screenshots: ${names.length} > ${SCREENSHOT_CAPS.max}\n`);
-    process.exit(1);
-  }
-  for (const name of names) {
-    const bytes = statSync(join(screenshots, name)).size;
-    if (bytes > SCREENSHOT_CAPS.max_bytes) {
-      process.stderr.write(`token radar: screenshot too big: ${name} ${bytes} > ${SCREENSHOT_CAPS.max_bytes}\n`);
-      process.exit(1);
-    }
-  }
-  copyFiles(screenshots, join(out, 'screenshots'));
-}
-
-writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(buildDossier({ board, radar }))}\n`);
-
-const text = readFileSync(join(out, 'dossier.json'), 'utf8');
-if (Buffer.byteLength(text) > TEXT_MAX_BYTES) {
-  process.stderr.write(`token radar: dossier over the text cap\n`);
+const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+if (shots.length < 3) {
+  process.stderr.write(`token radar: screenshots/ holds ${shots.length} image${shots.length === 1 ? '' : 's'}: hand in 3, the board, a detail view and a filtered view\n`);
   process.exit(1);
 }
-// revised in build pass 2: tightened output
+for (const name of shots) {
+  if (!IMAGE_NAME.test(name)) {
+    process.stderr.write(`token radar: screenshots/${name}: a name is letters, digits and . _ -, 1 to 128 characters\n`);
+    process.exit(1);
+  }
+}
+
+// The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
+
+process.stdout.write(
+  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+);
