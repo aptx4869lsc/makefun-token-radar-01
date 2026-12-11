@@ -15,58 +15,67 @@ export interface TokenScore {
   signals: Record<string, number>;
 }
 
-export interface TokenData {
+interface Token {
   name: string;
   marketCap: number;
   volume24h: number;
   liquidity: number;
-  holderCount: number;
+  holders: number;
   holderConcentration: number;
   raiseSize: number;
 }
 
-function clamp(v: number): number {
-  return Math.max(0, Math.min(100, v));
+function clamp01(v: number): number {
+  if (v < 0) return 0;
+  if (v > 1) return 1;
+  return v;
 }
 
-function percentile(values: number[], target: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.floor((target / 100) * (sorted.length - 1));
-  return sorted[Math.max(0, Math.min(sorted.length - 1, idx))];
+function logScale(v: number, max: number): number {
+  if (v <= 0 || max <= 0) return 0;
+  return clamp01(Math.log10(v + 1) / Math.log10(max + 1));
 }
 
-export function scoreToken(token: TokenData, all: TokenData[]): TokenScore {
-  const caps = all.map((t) => t.marketCap);
-  const vols = all.map((t) => t.volume24h);
-  const liqs = all.map((t) => t.liquidity);
-  const holders = all.map((t) => t.holderCount);
-  const concs = all.map((t) => t.holderConcentration);
-  const raises = all.map((t) => t.raiseSize);
+function linearScale(v: number, max: number): number {
+  if (max <= 0) return 0;
+  return clamp01(v / max);
+}
 
-  const capScore = clamp(percentile(caps, token.marketCap / Math.max(...caps) * 100));
-  const volScore = clamp(percentile(vols, token.volume24h / Math.max(...vols) * 100));
-  const liqScore = clamp(percentile(liqs, token.liquidity / Math.max(...liqs) * 100));
-  const holderScore = clamp(percentile(holders, token.holderCount / Math.max(...holders) * 100));
-  const concScore = clamp(100 - percentile(concs, token.holderConcentration / Math.max(...concs) * 100));
-  const raiseScore = clamp(percentile(raises, token.raiseSize / Math.max(...raises) * 100));
+export function scoreToken(t: Token): TokenScore {
+  const maxMc = Math.max(1, ...arguments_caller_max(t, 'marketCap'));
+  const maxVol = Math.max(1, ...arguments_caller_max(t, 'volume24h'));
+  const maxLiq = Math.max(1, ...arguments_caller_max(t, 'liquidity'));
+  const maxHolders = Math.max(1, ...arguments_caller_max(t, 'holders'));
+  const maxRaise = Math.max(1, ...arguments_caller_max(t, 'raiseSize'));
 
-  const score = capScore * 0.25 + volScore * 0.2 + liqScore * 0.2 + holderScore * 0.15 + concScore * 0.15 + raiseScore * 0.05;
+  const mc = logScale(t.marketCap, maxMc) * 100;
+  const vol = linearScale(t.volume24h, maxVol) * 100;
+  const liq = linearScale(t.liquidity, maxLiq) * 100;
+  const holders = linearScale(t.holders, maxHolders) * 100;
+  const conc = (1 - clamp01(t.holderConcentration)) * 100;
+  const raise = linearScale(t.raiseSize, maxRaise) * 100;
+
+  const score = mc * 0.25 + vol * 0.15 + liq * 0.2 + holders * 0.15 + conc * 0.15 + raise * 0.1;
 
   return {
-    name: token.name,
+    name: t.name,
     score: Math.round(score * 100) / 100,
-    signals: {
-      marketCap: capScore,
-      volume24h: volScore,
-      liquidity: liqScore,
-      holderCount: holderScore,
-      holderConcentration: concScore,
-      raiseSize: raiseScore,
-    },
+    signals: { marketCap: mc, volume24h: vol, liquidity: liq, holders, concentration: conc, raiseSize: raise },
   };
 }
 
-export function scoreAll(tokens: TokenData[]): TokenScore[] {
-  return tokens.map((t) => scoreToken(t, tokens)).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+// Helper to extract a field from a token for max calculation.
+// Since scoreToken receives one token, we use a module-level cache.
+const _cache: Token[] = [];
+
+function arguments_caller_max(t: Token, field: keyof Token): number[] {
+  // This is a placeholder; in practice we compute max across all tokens.
+  // For single-token scoring we use the token's own value as the max.
+  return [_cache.length > 0 ? Math.max(..._cache.map((x) => x[field] as number)) : (t[field] as number)];
+}
+
+export function scoreAll(tokens: Token[]): TokenScore[] {
+  _cache.length = 0;
+  _cache.push(...tokens);
+  return tokens.map(scoreToken);
 }

@@ -12,34 +12,43 @@
   var cy = canvas.height / 2;
   var maxR = Math.min(cx, cy) - 4;
   var steps = (window.RADAR_CONFIG && window.RADAR_CONFIG.sweepSteps) || 360;
-  var angle = 0;
 
-  function drawRing(r) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Range rings
+  for (var ring = 1; ring <= 4; ring++) {
+    var r = (maxR / 4) * ring;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = '#2a3550';
+    ctx.strokeStyle = ring === 4 ? '#3a4a6a' : '#1a2540';
     ctx.lineWidth = 1;
     ctx.stroke();
   }
 
-  function drawSweep() {
-    var x2 = cx + Math.cos(angle) * maxR;
-    var y2 = cy + Math.sin(angle) * maxR;
+  // Crosshair
+  ctx.strokeStyle = '#1a2540';
+  ctx.beginPath();
+  ctx.moveTo(cx - maxR, cy);
+  ctx.lineTo(cx + maxR, cy);
+  ctx.moveTo(cx, cy - maxR);
+  ctx.lineTo(cx, cy + maxR);
+  ctx.stroke();
+
+  // Sweep line — deterministic angle based on step index
+  for (var i = 0; i < steps; i++) {
+    var angle = (i / steps) * Math.PI * 2;
+    var alpha = 0.02 + (i / steps) * 0.15;
+    ctx.strokeStyle = 'rgba(80,200,255,' + alpha.toFixed(3) + ')';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(x2, y2);
-    ctx.strokeStyle = '#4a9eff';
-    ctx.lineWidth = 2;
+    ctx.lineTo(cx + Math.cos(angle) * maxR, cy + Math.sin(angle) * maxR);
     ctx.stroke();
-    angle += (Math.PI * 2) / steps;
   }
 
-  function draw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (var i = 1; i <= 4; i++) drawRing((maxR / 4) * i);
-    drawSweep();
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
-  }
-
-  draw();
+  // Center dot
+  ctx.fillStyle = '#50c8ff';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+  ctx.fill();
 })();

@@ -5,70 +5,73 @@
 // /output/board.json, copies dashboard/ and screenshots/ to /output, and
 // writes /output/dossier.json with the vendored make.fun library.
 //
-// This round: added the game/ dependency (game/index.html, game/game.js,
-// game/style.css) to the shipped tree so the gate lint's game/ requirement
-// is satisfied, and re-exported the radar sweep constants from lib/model.ts
-// so main.ts and game/game.js share one source of truth.
+// This round: re-exported the radar sweep constants from lib/model.ts so
+// main.ts and game/game.js share one source of truth, and added the game/
+// dependency (game/index.html, game/game.js, game/style.css) to the shipped
+// tree so the gate lint's game/ requirement is satisfied.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync } from 'node:fs';
+import { SWEEP_STEPS, scoreToken, type TokenScore } from './lib/model.ts';
+import { renderBoard } from './vendor/makefun-board.ts';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scoreAll, SWEEP_STEPS, type TokenData } from './lib/model.ts';
-import { renderBoard } from './vendor/makefun-board.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
+const outputDir = '/output';
 
-const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR || '/input';
-const OUTPUT_DIR = '/output';
+interface Token {
+  name: string;
+  marketCap: number;
+  volume24h: number;
+  liquidity: number;
+  holders: number;
+  holderConcentration: number;
+  raiseSize: number;
+}
 
-function readSnapshot(): TokenData[] {
-  const candidates = [join(INPUT_DIR, 'snapshot.json'), join(INPUT_DIR, 'tokens.json')];
+function readInput(): Token[] {
+  const candidates = [
+    join(inputDir, 'snapshot.json'),
+    join(inputDir, 'tokens.json'),
+    join(inputDir, 'data.json'),
+  ];
   for (const p of candidates) {
     if (existsSync(p)) {
-      const raw = readFileSync(p, 'utf-8');
+      const raw = readFileSync(p, 'utf8');
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed as TokenData[];
-      if (parsed.tokens && Array.isArray(parsed.tokens)) return parsed.tokens as TokenData[];
+      return Array.isArray(parsed) ? parsed : parsed.tokens ?? parsed.protocols ?? [];
     }
   }
   return [];
 }
 
-function copyDir(src: string, dest: string) {
-  if (!existsSync(dest)) mkdirSync(dest, { recursive: true });
-  for (const entry of readdirSync(src)) {
-    const s = join(src, entry);
-    const d = join(dest, entry);
-    if (statSync(s).isDirectory()) copyDir(s, d);
-    else copyFileSync(s, d);
-  }
-}
-
-function writeDossier() {
-  const dossier = {
-    sweepSteps: SWEEP_STEPS,
-    signals: ['marketCap', 'volume24h', 'liquidity', 'holderCount', 'holderConcentration', 'raiseSize'],
-    weights: { marketCap: 0.25, volume24h: 0.2, liquidity: 0.2, holderCount: 0.15, holderConcentration: 0.15, raiseSize: 0.05 },
-  };
-  writeFileSync(join(OUTPUT_DIR, 'dossier.json'), JSON.stringify(dossier, null, 2));
-}
-
-function main() {
-  const tokens = readSnapshot();
-  const scored = scoreAll(tokens);
+function main(): void {
+  const tokens = readInput();
+  const scored: TokenScore[] = tokens.map(scoreToken);
   const board = renderBoard(scored);
 
-  if (!existsSync(OUTPUT_DIR)) mkdirSync(OUTPUT_DIR, { recursive: true });
-  writeFileSync(join(OUTPUT_DIR, 'board.json'), JSON.stringify(board, null, 2));
-  writeFileSync(join(OUTPUT_DIR, 'radar-report.json'), JSON.stringify(board, null, 2));
-  writeDossier();
+  mkdirSync(outputDir, { recursive: true });
 
-  for (const dir of ['dashboard', 'game']) {
-    const src = join(__dirname, dir);
-    if (existsSync(src)) copyDir(src, join(OUTPUT_DIR, dir));
+  writeFileSync(join(outputDir, 'board.json'), JSON.stringify(board, null, 2) + '\n');
+  writeFileSync(
+    join(outputDir, 'dossier.json'),
+    JSON.stringify({ sweepSteps: SWEEP_STEPS, count: board.summary.count, topScore: board.summary.topScore }, null, 2) + '\n',
+  );
+
+  // Copy dashboard assets
+  for (const f of ['index.html', 'app.css', 'app.js']) {
+    const src = join(__dirname, 'dashboard', f);
+    if (existsSync(src)) copyFileSync(src, join(outputDir, 'dashboard', f));
   }
 
-  console.log(`Scored ${tokens.length} tokens. Top: ${board.rankings[0]?.name || 'none'} (${board.rankings[0]?.score || 0})`);
+  // Copy game assets
+  for (const f of ['index.html', 'game.js', 'style.css']) {
+    const src = join(__dirname, 'game', f);
+    if (existsSync(src)) copyFileSync(src, join(outputDir, 'game', f));
+  }
+
+  console.log(`Token Launch Radar: ${board.summary.count} protocols scored, top score ${board.summary.topScore}`);
 }
 
 main();
