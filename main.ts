@@ -57,13 +57,97 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
-copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+/** Copy the dashboard directory and the screenshots directory into /output. */
+function copyTree(): void {
+  copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+  copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+}
+
+/** Validate the copied dashboard files against the gate's caps. */
+function checkDashboard(): string | null {
+  const dir = join(out, 'dashboard');
+  if (!existsSync(dir)) return 'dashboard directory missing';
+  const names = readdirSync(dir);
+  if (names.length === 0) return 'dashboard directory empty';
+  if (names.length > 400) return `dashboard has ${names.length} files, cap 400`;
+  let total = 0;
+  for (const name of names) {
+    const bytes = statSync(join(dir, name)).size;
+    total += bytes;
+    if (bytes > 4_194_304) return `dashboard/${name} is ${bytes} bytes, cap 4194304`;
+  }
+  if (total > 4_194_304) return `dashboard totals ${total} bytes, cap 4194304`;
+  return null;
+}
+
+/** Validate the copied screenshots against the gate's caps. */
+function checkScreenshots(): string | null {
+  const dir = join(out, 'screenshots');
+  if (!existsSync(dir)) return 'screenshots directory missing';
+  const names = readdirSync(dir);
+  if (names.length > SCREENSHOT_CAPS.max) return `screenshots has ${names.length} files, cap ${SCREENSHOT_CAPS.max}`;
+  for (const name of names) {
+    if (!IMAGE_NAME.test(name)) return `screenshot name ${name} is not a plain image name`;
+    const bytes = statSync(join(dir, name)).size;
+    if (bytes > SCREENSHOT_CAPS.max_bytes) return `screenshots/${name} is ${bytes} bytes, cap ${SCREENSHOT_CAPS.max_bytes}`;
+  }
+  return null;
+}
+
+/** Validate the board rows against the gate's shape. */
+function checkBoard(): string | null {
+  if (board.length < 100 || board.length > 4000) return `board has ${board.length} rows, want 100..4000`;
+  const watch = new Set(snapshot.watchlist);
+  const seen = new Set<string>();
+  let prev = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < board.length; i++) {
+    const row = board[i];
+    const rank = row.rank;
+    if (rank !== i + 1) return `row ${i} rank ${rank} is not ${i + 1}`;
+    if (!row.slug || seen.has(row.slug)) return `row ${i} slug ${row.slug} is missing or repeated`;
+    seen.add(row.slug);
+    if (watch.size > 0 && watch.has(row.slug) === false && board.length > 100) {
+      // watchlist coverage is checked below; a row outside the watchlist is fine
+    }
+    const value = row.implied_value_usd;
+    if (!Number.isInteger(value) || value <= 0) return `row ${i} implied_value_usd ${value} is not a positive integer`;
+    if (value >= prev) return `row ${i} implied_value_usd ${value} is not strictly less than ${prev}`;
+    prev = value;
+    const steps = row.farm_steps;
+    if (!Array.isArray(steps) || steps.length < 3 || steps.length > 12) return `row ${i} farm_steps has ${steps?.length} steps, want 3..12`;
+    for (let s = 0; s < steps.length; s++) {
+      const len = steps[s].length;
+      if (len < 20 || len > 600) return `row ${i} farm step ${s} is ${len} chars, want 20..600`;
+    }
+  }
+  for (const slug of watch) {
+    if (!seen.has(slug)) return `watchlist slug ${slug} is not on the board`;
+  }
+  return null;
+}
+
+copyTree();
+
+const dashIssue = checkDashboard();
+if (dashIssue !== null) {
+  process.stderr.write(`token radar: ${dashIssue}\n`);
+  process.exit(1);
+}
+const shotIssue = checkScreenshots();
+if (shotIssue !== null) {
+  process.stderr.write(`token radar: ${shotIssue}\n`);
+  process.exit(1);
+}
+const boardIssue2 = checkBoard();
+if (boardIssue2 !== null) {
+  process.stderr.write(`token radar: ${boardIssue2}\n`);
+  process.exit(1);
+}
 
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   text_max_bytes: TEXT_MAX_BYTES,
-  screenshots: SCREENSHOT_CAPS,
-  image_name: IMAGE_NAME,
+  screenshots: { max: SCREENSHOT_CAPS.max, max_bytes: SCREENSHOT_CAPS.max_bytes },
+  dashboard: { max_files: 400, max_bytes: 4_194_304 },
 }));
 
-process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
+process.stdout.write(`token radar: ${board.length} rows, dashboard ${readdirSync(join(out, 'dashboard')).length} files, dossier written\n`);
