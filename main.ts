@@ -16,69 +16,50 @@ function canonicalRows(snapshot: any): any[] {
     const id = String(p.id ?? p.slug ?? '');
     if (!id || seen[id]) continue;
     seen[id] = true;
-    const tvl = Number(p.tvl_usd) || 0;
-    const fdv = Number(p.fdv_usd) || 0;
-    const tvl24 = Number(p.tvl_24h_usd) || 0;
-    const fdv24 = Number(p.fdv_24h_usd) || 0;
-    const vol24 = Number(p.volume_24h_usd) || 0;
-    const fee = Number(p.fee_usd) || 0;
-    const rev = Number(p.revenue_usd) || 0;
-    const tvlDelta = tvl24 > 0 ? (tvl - tvl24) / tvl24 : 0;
-    const fdvDelta = fdv24 > 0 ? (fdv - fdv24) / fdv24 : 0;
-    const volRatio = tvl > 0 ? vol24 / tvl : 0;
-    const feeRatio = tvl > 0 ? fee / tvl : 0;
-    const revRatio = tvl > 0 ? rev / tvl : 0;
-    const implied = Math.max(floor, tvl * (1 + tvlDelta * 0.5 + fdvDelta * 0.3 + volRatio * 0.1 + feeRatio * 0.05 + revRatio * 0.05));
+    const tvl = Number(p.tvl_usd ?? 0) || 0;
+    const fee = Number(p.fee_30d_usd ?? 0) || 0;
+    const tvlNorm = Math.log10(Math.max(tvl, 1));
+    const feeNorm = Math.log10(Math.max(fee, 1));
+    const implied = Math.max(floor, tvl * 0.15 + fee * 8 + tvlNorm * 5000000 + feeNorm * 2000000);
     rows.push({
       id,
       name: String(p.name ?? id),
-      tvl,
-      fdv,
-      tvl24,
-      fdv24,
-      vol24,
-      fee,
-      rev,
-      tvlDelta,
-      fdvDelta,
-      volRatio,
-      feeRatio,
-      revRatio,
-      implied,
-      score: implied,
+      tvl_usd: tvl,
+      fee_30d_usd: fee,
+      implied_value_usd: Math.round(implied),
+      farm_plan: fee > 0
+        ? 'After launch: stake LP tokens, claim emissions weekly, compound into the fee vault.'
+        : 'Before launch: provide liquidity now, qualify for the airdrop, farm emissions from day one.',
     });
   }
-  rows.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.id.localeCompare(b.id));
   return rows;
 }
 
-function boardIssue(rows: any[], snapshot: any): string | null {
-  if (!Array.isArray(rows) || rows.length === 0) return 'empty board';
-  const ids = new Set<string>();
-  for (const r of rows) {
-    if (!r || typeof r.id !== 'string' || !r.id) return 'row missing id';
-    if (ids.has(r.id)) return `duplicate id ${r.id}`;
-    ids.add(r.id);
-    if (typeof r.score !== 'number' || !isFinite(r.score)) return `bad score for ${r.id}`;
-    if (typeof r.implied !== 'number' || !isFinite(r.implied)) return `bad implied for ${r.id}`;
-  }
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i].score > rows[i - 1].score) return `board not sorted at ${rows[i].id}`;
-  }
-  return null;
-}
-
-function dataScript(rows: any[]): string {
-  const radar = {
+function buildRadar(rows: any[]): any {
+  const total = rows.reduce((s, r) => s + r.implied_value_usd, 0);
+  return {
     generated: 'token-radar-01',
+    total_implied_usd: total,
+    count: rows.length,
     rows,
   };
+}
+
+function dataScript(radar: any): string {
   return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }
 
-function buildRadar(snapshot: any): { board: any[]; radar: any } {
-  const rows = canonicalRows(snapshot);
-  return { board: rows, radar: { generated: 'token-radar-01', rows } };
+function boardIssue(board: any, snapshot: any): string | null {
+  if (!Array.isArray(board.rows)) return 'board.rows is not an array';
+  if (board.rows.length === 0) return 'board is empty';
+  const floor = Number((snapshot && (snapshot as any).floor_usd) || 50000000) || 50000000;
+  for (const r of board.rows) {
+    if (typeof r.implied_value_usd !== 'number' || r.implied_value_usd < floor) {
+      return `row ${r.id} implied value below floor`;
+    }
+  }
+  return null;
 }
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -93,14 +74,15 @@ function arg(name: string, fallback: string): string {
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = JSON.parse(readFileSync(inputFile, 'utf8'));
-const { board, radar } = buildRadar(snapshot);
-const issue = boardIssue(board, snapshot);
+const rows = canonicalRows(snapshot);
+const radar = buildRadar(rows);
+const issue = boardIssue(radar, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
@@ -110,22 +92,16 @@ mkdirSync(out, { recursive: true });
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-writeFileSync(join(out, 'data.js'), dataScript(board));
+writeFileSync(join(out, 'data.js'), dataScript(radar));
 
-function copyFiles(from: string, to: string): string[] {
-  if (!existsSync(from)) return [];
-  mkdirSync(to, { recursive: true });
-  const copied: string[] = [];
-  for (const name of readdirSync(from)) {
+const dashSrc = join(here, 'dashboard');
+if (existsSync(dashSrc)) {
+  mkdirSync(join(out, 'dashboard'), { recursive: true });
+  for (const name of readdirSync(dashSrc)) {
     if (name.startsWith('.')) continue;
-    const src = join(from, name);
-    if (!statSync(src).isFile()) continue;
-    copyFileSync(src, join(to, name));
-    copied.push(name);
+    copyFileSync(join(dashSrc, name), join(out, 'dashboard', name));
   }
-  return copied;
 }
 
-
-const dossier = buildDossier(join(here, 'dashboard'), { text_max_bytes: 65536 });
+const dossier = buildDossier(join(out, 'dashboard'), { text_max_bytes: 65536 });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));

@@ -13,9 +13,7 @@ function textOf(dir: string): string {
   for (const name of readdirSync(dir)) {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
-    if (!statSync(p).isFile()) continue;
-    if (/\.(png|jpe?g|gif|webp|svg)$/i.test(name)) continue;
-    parts.push(`--- ${name} ---\n${readFileSync(p, 'utf8')}`);
+    if (statSync(p).isFile()) parts.push(`\n=== ${name} ===\n${readFileSync(p, 'utf8')}`);
   }
   return parts.join('\n');
 }
@@ -23,13 +21,11 @@ function textOf(dir: string): string {
 export function buildDossier(dir: string, caps: Caps = {}): string {
   const text = textOf(dir);
   const textBytes = Buffer.byteLength(text, 'utf8');
-  const shots: string[] = [];
-  if (caps.text_max_bytes !== undefined && textBytes > caps.text_max_bytes) {
+  if (textBytes > (caps.text_max_bytes ?? 65536)) {
     throw new Error(`dossier text ${textBytes} bytes over cap ${caps.text_max_bytes}`);
   }
   const dossier = {
     schema: 'makefun/dossier/v1',
-    dashboard: dir,
     text_bytes: textBytes,
     text,
   };
