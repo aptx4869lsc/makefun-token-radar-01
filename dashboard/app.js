@@ -1,4 +1,4 @@
-// Token Radar dashboard controller (authored rewrite, round 3). Reads window.RADAR
+// Token Radar dashboard controller (authored rewrite, round 8). Reads window.RADAR
 // from data.js, renders the ranked board, opens a per-protocol drawer with the
 // farm plan, and keeps every interaction local. No framework, no network.
 (function () {
@@ -14,232 +14,219 @@
   var radar = DATA.radar || {};
   var model = DATA.model || {};
 
-  // --- DOM helpers -----------------------------------------------------------
-
-  function el(tag, attrs, children) {
+  // ---- tiny helpers -------------------------------------------------------
+  function el(tag, cls, text) {
     var node = document.createElement(tag);
-    if (attrs) {
-      Object.keys(attrs).forEach(function (k) {
-        if (k === 'class') node.className = attrs[k];
-        else if (k === 'text') node.textContent = attrs[k];
-        else if (k.slice(0, 2) === 'on') node.addEventListener(k.slice(2), attrs[k]);
-        else node.setAttribute(k, attrs[k]);
-      });
-    }
-    (children || []).forEach(function (c) {
-      if (c == null) return;
-      node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-    });
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
     return node;
   }
-
   function money(n) {
+    n = Number(n) || 0;
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
     if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-    return '$' + n.toLocaleString('en-US');
+    return '$' + Math.round(n);
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
 
-  function pct(n) { return (n * 100).toFixed(1) + '%'; }
+  // ---- state --------------------------------------------------------------
+  var state = { filter: 'all', query: '', open: null };
 
-  // --- state -----------------------------------------------------------------
+  var filters = [
+    { id: 'all', label: 'All' },
+    { id: 'watchlist', label: 'Watchlist' },
+    { id: 'defi', label: 'DeFi' },
+    { id: 'lending', label: 'Lending' },
+    { id: 'dex', label: 'DEX' },
+    { id: 'bridge', label: 'Bridge' },
+    { id: 'other', label: 'Other' }
+  ];
 
-  var state = {
-    query: '',
-    category: 'all',
-    minWatch: 0,
-    sort: 'value',
-    open: null
-  };
-
-  // --- derived data ----------------------------------------------------------
-
-  function categories() {
-    var seen = {};
-    rows.forEach(function (r) { seen[r.category] = true; });
-    return Object.keys(seen).sort();
+  function categoryOf(row) {
+    var c = String(row.category || '').toLowerCase();
+    if (c === 'lending' || c === 'money market') return 'lending';
+    if (c === 'dex' || c === 'amm') return 'dex';
+    if (c === 'bridge' || c === 'cross-chain') return 'bridge';
+    if (c === 'defi') return 'defi';
+    return 'other';
   }
 
-  function filtered() {
+  function visibleRows() {
     var q = state.query.trim().toLowerCase();
-    var out = rows.filter(function (r) {
-      if (q && r.name.toLowerCase().indexOf(q) < 0 && r.slug.indexOf(q) < 0) return false;
-      if (state.category !== 'all' && r.category !== state.category) return false;
-      if (r.watchers < state.minWatch) return false;
-      return true;
+    return rows.filter(function (row) {
+      if (state.filter === 'watchlist' && !row.watchlist) return false;
+      if (state.filter !== 'all' && state.filter !== 'watchlist' &&
+          categoryOf(row) !== state.filter) return false;
+      if (!q) return true;
+      return (row.name + ' ' + row.slug + ' ' + (row.category || '')).toLowerCase().indexOf(q) >= 0;
     });
-    if (state.sort === 'value') {
-      out.sort(function (a, b) { return b.implied_value_usd - a.implied_value_usd; });
-    } else if (state.sort === 'watchers') {
-      out.sort(function (a, b) { return b.watchers - a.watchers; });
-    } else if (state.sort === 'tvl') {
-      out.sort(function (a, b) { return b.tvl_usd - a.tvl_usd; });
-    }
-    return out;
   }
 
-  // --- board rendering -------------------------------------------------------
-
-  function rowNode(r, i) {
-    var rank = el('span', { class: 'rank', text: String(i + 1) });
-    var name = el('span', { class: 'name' }, [
-      el('strong', { text: r.name }),
-      el('small', { class: 'slug', text: r.slug })
-    ]);
-    var cat = el('span', { class: 'tag', text: r.category });
-    var val = el('span', { class: 'value', text: money(r.implied_value_usd) });
-    var tvl = el('span', { class: 'muted', text: money(r.tvl_usd) });
-    var watchers = el('span', { class: 'muted', text: r.watchers.toLocaleString('en-US') });
-    var openBtn = el('button', {
-      class: 'open',
-      text: 'Farm plan',
-      onclick: function () { openDrawer(r.slug); }
-    });
-    return el('tr', { class: 'row' }, [rank, name, cat, val, tvl, watchers, openBtn]);
-  }
-
+  // ---- board rendering ----------------------------------------------------
   function renderBoard() {
     app.innerHTML = '';
-    var visible = filtered();
-    if (!visible.length) {
-      app.appendChild(el('tr', {}, [el('td', { class: 'empty', colspan: '7', text: 'No protocol matches this filter.' })]));
+    var list = visibleRows();
+
+    var head = el('div', 'row head');
+    head.appendChild(el('span', 'c-rank', '#'));
+    head.appendChild(el('span', 'c-name', 'Protocol'));
+    head.appendChild(el('span', 'c-cat', 'Category'));
+    head.appendChild(el('span', 'c-tvl', 'TVL'));
+    head.appendChild(el('span', 'c-val', 'Implied value'));
+    head.appendChild(el('span', 'c-farm', 'Farm plan'));
+    app.appendChild(head);
+
+    if (!list.length) {
+      var empty = el('div', 'empty', 'No protocol matches this filter.');
+      app.appendChild(empty);
       return;
     }
-    visible.forEach(function (r, i) { app.appendChild(rowNode(r, i)); });
+
+    list.forEach(function (row, i) {
+      var r = el('div', 'row' + (row.watchlist ? ' watched' : ''));
+      r.dataset.slug = row.slug;
+      r.appendChild(el('span', 'c-rank', String(row.rank)));
+      var name = el('span', 'c-name');
+      name.appendChild(el('span', 'nm', row.name));
+      if (row.watchlist) name.appendChild(el('span', 'tag', 'watchlist'));
+      r.appendChild(name);
+      r.appendChild(el('span', 'c-cat', row.category || '—'));
+      r.appendChild(el('span', 'c-tvl', money(row.tvl_usd)));
+      r.appendChild(el('span', 'c-val', money(row.implied_value_usd)));
+      var farm = el('span', 'c-farm');
+      farm.appendChild(el('span', 'steps', (row.farm_steps || []).length + ' steps'));
+      farm.appendChild(el('span', 'caret', '▸'));
+      r.appendChild(farm);
+      r.addEventListener('click', function () { toggleDrawer(row.slug); });
+      app.appendChild(r);
+    });
   }
 
-  // --- controls ---------------------------------------------------------------
-
-  function renderControls() {
-    var bar = document.getElementById('controls');
+  // ---- filter bar ---------------------------------------------------------
+  function renderFilters() {
+    var bar = document.getElementById('filters');
     if (!bar) return;
     bar.innerHTML = '';
-
-    var search = el('input', {
-      type: 'search', placeholder: 'Search name or slug…',
-      value: state.query,
-      oninput: function (e) { state.query = e.target.value; renderBoard(); }
+    filters.forEach(function (f) {
+      var b = el('button', 'chip' + (state.filter === f.id ? ' on' : ''), f.label);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        state.filter = f.id;
+        renderFilters();
+        renderBoard();
+      });
+      bar.appendChild(b);
     });
-
-    var catSel = el('select', {
-      onchange: function (e) { state.category = e.target.value; renderBoard(); }
-    }, [el('option', { value: 'all', text: 'All categories' })]);
-    categories().forEach(function (c) {
-      catSel.appendChild(el('option', { value: c, text: c }));
-    });
-
-    var minWatch = el('input', {
-      type: 'number', min: '0', value: String(state.minWatch),
-      oninput: function (e) { state.minWatch = Number(e.target.value) || 0; renderBoard(); }
-    });
-
-    var sortSel = el('select', {
-      onchange: function (e) { state.sort = e.target.value; renderBoard(); }
-    }, [
-      el('option', { value: 'value', text: 'Sort: implied value' }),
-      el('option', { value: 'watchers', text: 'Sort: watchers' }),
-      el('option', { value: 'tvl', text: 'Sort: TVL' })
-    ]);
-
-    bar.appendChild(el('div', { class: 'field' }, [search]));
-    bar.appendChild(el('div', { class: 'field' }, [catSel]));
-    bar.appendChild(el('div', { class: 'field' }, [el('label', { text: 'Min watchers' }), minWatch]));
-    bar.appendChild(el('div', { class: 'field' }, [sortSel]));
   }
 
-  // --- drawer -----------------------------------------------------------------
+  // ---- drawer -------------------------------------------------------------
+  var drawer = document.getElementById('drawer');
+  var backdrop = document.getElementById('backdrop');
 
-  function findRow(slug) {
-    for (var i = 0; i < rows.length; i++) {
-      if (rows[i].slug === slug) return rows[i];
-    }
-    return null;
+  function toggleDrawer(slug) {
+    if (state.open === slug) { closeDrawer(); return; }
+    openDrawer(slug);
   }
 
   function openDrawer(slug) {
-    var r = findRow(slug);
-    if (!r) return;
+    var row = rows.filter(function (r) { return r.slug === slug; })[0];
+    if (!row) return;
     state.open = slug;
-
-    var overlay = document.getElementById('overlay');
-    var panel = document.getElementById('drawer');
-    if (!overlay || !panel) return;
-
-    overlay.innerHTML = '';
-    panel.innerHTML = '';
-
-    var head = el('header', {}, [
-      el('h2', { text: r.name }),
-      el('p', { class: 'slug', text: r.slug + ' · ' + r.category }),
-      el('div', { class: 'kv' }, [
-        el('div', {}, [el('dt', { text: 'Implied value' }), el('dd', { text: money(r.implied_value_usd) })]),
-        el('div', {}, [el('dt', { text: 'TVL' }), el('dd', { text: money(r.tvl_usd) })]),
-        el('div', {}, [el('dt', { text: 'Watchers' }), el('dd', { text: r.watchers.toLocaleString('en-US') })]),
-        el('div', {}, [el('dt', { text: 'Age' }), el('dd', { text: r.age_days + ' days' })])
-      ])
-    ]);
-
-    var steps = el('ol', { class: 'steps' });
-    (r.farm_steps || []).forEach(function (s) {
-      steps.appendChild(el('li', { text: s }));
-    });
-
-    var close = el('button', {
-      class: 'close', text: 'Close',
-      onclick: function () { closeDrawer(); }
-    });
-
-    panel.appendChild(head);
-    panel.appendChild(el('h3', { text: 'Farm plan' }));
-    panel.appendChild(steps);
-    panel.appendChild(close);
-    overlay.classList.add('open');
-    panel.classList.add('open');
+    renderDrawer(row);
+    if (drawer) drawer.classList.add('open');
+    if (backdrop) backdrop.classList.add('on');
   }
 
   function closeDrawer() {
     state.open = null;
-    var overlay = document.getElementById('overlay');
-    var panel = document.getElementById('drawer');
-    if (overlay) overlay.classList.remove('open');
-    if (panel) panel.classList.remove('open');
+    if (drawer) drawer.classList.remove('open');
+    if (backdrop) backdrop.classList.remove('on');
   }
 
-  // --- model note -------------------------------------------------------------
+  function renderDrawer(row) {
+    if (!drawer) return;
+    drawer.innerHTML = '';
 
-  function renderModel() {
-    var note = document.getElementById('model-note');
-    if (!note) return;
-    note.innerHTML = '';
-    var lines = [];
-    if (model.description) lines.push(model.description);
-    if (model.weights) {
-      var w = model.weights;
-      lines.push('Weights: TVL ' + pct(w.tvl) + ' · watchers ' + pct(w.watchers) +
-        ' · age ' + pct(w.age) + ' · category ' + pct(w.category));
-    }
-    if (model.caps) {
-      lines.push('Caps: text ' + model.caps.text_max_bytes + ' bytes · screenshots ' +
-        model.caps.screenshots.max + ' at ' + model.caps.screenshots.max_bytes + ' bytes');
-    }
-    lines.forEach(function (l) { note.appendChild(el('p', { text: l })); });
+    var head = el('div', 'd-head');
+    var h = el('h2', 'd-title', row.name);
+    head.appendChild(h);
+    head.appendChild(el('div', 'd-sub', row.slug + ' · rank ' + row.rank +
+      ' · ' + (row.category || 'uncategorised')));
+    var close = el('button', 'd-close', '✕');
+    close.type = 'button';
+    close.addEventListener('click', closeDrawer);
+    head.appendChild(close);
+    drawer.appendChild(head);
+
+    var stats = el('div', 'd-stats');
+    stats.appendChild(stat('TVL', money(row.tvl_usd)));
+    stats.appendChild(stat('Implied value', money(row.implied_value_usd)));
+    stats.appendChild(stat('Watchlist', row.watchlist ? 'yes' : 'no'));
+    drawer.appendChild(stats);
+
+    var note = el('div', 'd-note', row.note || '');
+    drawer.appendChild(note);
+
+    var plan = el('div', 'd-plan');
+    plan.appendChild(el('h3', '', 'Farm plan'));
+    var steps = row.farm_steps || [];
+    steps.forEach(function (s, i) {
+      var li = el('div', 'step');
+      li.appendChild(el('span', 'step-n', String(i + 1)));
+      li.appendChild(el('span', 'step-t', s));
+      plan.appendChild(li);
+    });
+    drawer.appendChild(plan);
+
+    var foot = el('div', 'd-foot');
+    foot.appendChild(el('span', '', 'Model: ' + (model.label || 'radar v1')));
+    drawer.appendChild(foot);
   }
 
-  // --- boot -------------------------------------------------------------------
+  function stat(label, value) {
+    var s = el('div', 'stat');
+    s.appendChild(el('span', 'stat-l', label));
+    s.appendChild(el('span', 'stat-v', value));
+    return s;
+  }
 
-  function boot() {
-    renderControls();
-    renderBoard();
-    renderModel();
-
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && state.open) closeDrawer();
+  // ---- search -------------------------------------------------------------
+  var search = document.getElementById('search');
+  if (search) {
+    search.addEventListener('input', function () {
+      state.query = search.value;
+      renderBoard();
     });
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
-    boot();
+  // ---- model card ---------------------------------------------------------
+  function renderModel() {
+    var card = document.getElementById('model-card');
+    if (!card) return;
+    card.innerHTML = '';
+    var bits = [];
+    if (model.label) bits.push(model.label);
+    if (model.tvl_weight != null) bits.push('TVL weight ' + model.tvl_weight);
+    if (model.age_weight != null) bits.push('age weight ' + model.age_weight);
+    if (model.watch_weight != null) bits.push('watch weight ' + model.watch_weight);
+    if (radar.watchlist_count != null) bits.push(radar.watchlist_count + ' watchlisted');
+    if (radar.rows) bits.push(radar.rows + ' ranked');
+    card.textContent = bits.join(' · ');
   }
+
+  // ---- keyboard -----------------------------------------------------------
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDrawer();
+  });
+  if (backdrop) backdrop.addEventListener('click', closeDrawer);
+
+  // ---- boot --------------------------------------------------------------
+  renderFilters();
+  renderBoard();
+  renderModel();
 })();
