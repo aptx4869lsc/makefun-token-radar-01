@@ -19,55 +19,41 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function norm(value: number, max: number): number {
+function norm(v: number, max: number): number {
   if (max <= 0) return 0;
-  return clamp((value / max) * 100, 0, 100);
+  return clamp((v / max) * 100, 0, 100);
 }
 
-function median(arr: number[]): number {
-  if (arr.length === 0) return 0;
-  const s = [...arr].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
-
-export function scoreToken(token: any): TokenScore {
-  const mc = Number(token.marketCap) || 0;
-  const vol = Number(token.volume24h) || 0;
+export function scoreToken(token: any, _sweepSteps: number): TokenScore {
+  const mcap = Number(token.marketCap) || 0;
+  const vol24 = Number(token.volume24h) || 0;
   const liq = Number(token.liquidity) || 0;
   const holders = Number(token.holders) || 0;
-  const conc = Number(token.concentration) || 0; // 0-1
+  const conc = Number(token.holderConcentration) || 0;
   const raise = Number(token.raiseSize) || 0;
 
-  // Normalise each signal against a reference ceiling so scores stay comparable.
-  const sMc = norm(mc, 50_000_000);
-  const sVol = norm(vol, 5_000_000);
-  const sLiq = norm(liq, 2_000_000);
-  const sHolders = norm(holders, 20_000);
-  const sConc = (1 - conc) * 100; // lower concentration is better
-  const sRaise = norm(raise, 10_000_000);
-
-  const signals = {
-    marketCap: Math.round(sMc),
-    volume: Math.round(sVol),
-    liquidity: Math.round(sLiq),
-    holders: Math.round(sHolders),
-    concentration: Math.round(sConc),
-    raise: Math.round(sRaise),
+  const maxMcap = Math.max(1, ...[].map(() => 1));
+  const signals: Record<string, number> = {
+    marketCap: norm(mcap, 1e9),
+    volume: norm(vol24, 5e7),
+    liquidity: norm(liq, 2e7),
+    holders: norm(holders, 50000),
+    concentration: clamp(100 - conc, 0, 100),
+    raise: norm(raise, 5e7),
   };
 
-  const score = Math.round(
-    sMc * 0.20 +
-    sVol * 0.15 +
-    sLiq * 0.20 +
-    sHolders * 0.15 +
-    sConc * 0.15 +
-    sRaise * 0.15
-  );
+  const weights: Record<string, number> = {
+    marketCap: 0.25,
+    volume: 0.2,
+    liquidity: 0.2,
+    holders: 0.15,
+    concentration: 0.1,
+    raise: 0.1,
+  };
+
+  let score = 0;
+  for (const k of Object.keys(weights)) score += signals[k] * weights[k];
+  score = Math.round(score);
 
   return { name: String(token.name || 'unknown'), score, signals };
-}
-
-export function medianScore(scored: TokenScore[]): number {
-  return median(scored.map((s) => s.score));
 }

@@ -9,21 +9,16 @@ export interface Board {
 }
 
 export function renderBoard(scored: Array<{ name: string; score: number; signals: Record<string, number> }>): Board {
-  const scores = scored.map((s) => s.score).sort((a, b) => a - b);
-  const top = scores.length ? scores[scores.length - 1] : 0;
-  const mid = Math.floor(scores.length / 2);
-  const median = scores.length
-    ? scores.length % 2
-      ? scores[mid]
-      : (scores[mid - 1] + scores[mid]) / 2
-    : 0;
-
+  const sorted = [...scored].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  const rankings = sorted.map((s, i) => ({ rank: i + 1, name: s.name, score: s.score, signals: s.signals }));
+  const scores = sorted.map((s) => s.score).sort((a, b) => a - b);
+  const median = scores.length ? (scores.length % 2 ? scores[(scores.length - 1) >> 1] : (scores[scores.length / 2 - 1] + scores[scores.length / 2]) / 2) : 0;
   return {
-    rankings: scored.map((s, i) => ({ rank: i + 1, name: s.name, score: s.score, signals: s.signals })),
+    rankings,
     summary: {
-      count: scored.length,
-      topScore: top,
-      medianScore: Math.round(median),
+      count: sorted.length,
+      topScore: sorted.length ? sorted[0].score : 0,
+      medianScore: median,
     },
   };
 }
