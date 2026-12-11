@@ -11,71 +11,78 @@
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true">◎</span>
+    <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tag">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
     <label class="field">
-      <span>Filter</span>
-      <select id="filter">
-        <option value="all">All protocols</option>
-        <option value="watchlist">Watchlist only</option>
-        <option value="defi">DeFi</option>
-        <option value="lending">Lending</option>
-        <option value="liquid">Liquid staking</option>
-        <option value="bridge">Bridge</option>
-        <option value="other">Other</option>
+      <span>Category</span>
+      <select id="category" aria-label="Filter by category"></select>
+    </label>
+    <label class="field">
+      <span>Sort</span>
+      <select id="sort" aria-label="Sort the board">
+        <option value="value">Implied value</option>
+        <option value="tvl">TVL</option>
+        <option value="age">Age</option>
+        <option value="slug">Slug</option>
       </select>
     </label>
     <label class="field">
       <span>Search</span>
-      <input id="search" type="search" placeholder="Name or slug" autocomplete="off">
+      <input id="search" type="search" placeholder="slug or name" aria-label="Search protocols">
     </label>
-    <button id="sort" class="ghost" type="button" aria-pressed="false">Sort: value ↓</button>
   </div>
 </header>
 
-<section class="stats" id="stats" aria-label="Board summary"></section>
+<section class="stats" id="stats" aria-live="polite"></section>
 
 <main id="board" class="board">
   <table class="rank">
-    <caption class="sr">Ranked pre-token protocols by implied value</caption>
+    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
     <thead>
       <tr>
-        <th scope="col" class="num">#</th>
-        <th scope="col">Protocol</th>
-        <th scope="col" class="num">Implied value</th>
-        <th scope="col" class="num">TVL</th>
-        <th scope="col" class="num">Watch</th>
-        <th scope="col">Status</th>
+        <th scope="col" class="col-rank">#</th>
+        <th scope="col" class="col-name">Protocol</th>
+        <th scope="col" class="col-cat">Category</th>
+        <th scope="col" class="col-tvl">TVL (USD)</th>
+        <th scope="col" class="col-value">Implied value (USD)</th>
+        <th scope="col" class="col-age">Age (days)</th>
+        <th scope="col" class="col-watch">Watch</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+  <p id="empty" class="empty" hidden>No protocol matches that filter.</p>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-live="polite">
+<aside id="drawer" class="drawer" hidden aria-hidden="true" aria-labelledby="drawer-title">
   <div class="drawer-head">
-    <div>
-      <p class="kicker" id="drawer-rank">Rank —</p>
-      <h2 id="drawer-name">Protocol</h2>
-      <p class="slug" id="drawer-slug">slug</p>
-    </div>
-    <button id="drawer-close" class="ghost" type="button" aria-label="Close details">Close</button>
+    <h2 id="drawer-title">Protocol</h2>
+    <button id="drawer-close" class="icon-btn" type="button" aria-label="Close details">&times;</button>
   </div>
-  <dl class="metrics" id="drawer-metrics"></dl>
-  <h3>Farm plan</h3>
-  <ol class="steps" id="drawer-steps"></ol>
-  <p class="note" id="drawer-note"></p>
+  <div class="drawer-body" id="drawer-body"></div>
 </aside>
 
+<section class="model" id="model">
+  <h2>How the board is scored</h2>
+  <p>
+    Every pre-token protocol in the sealed snapshot gets one implied value: what its record is
+    worth if it stayed exactly as it is. TVL carries most of the weight; age and category modulate
+    it. A protocol nobody watches is worth less than the same TVL watched by many.
+  </p>
+  <p>
+    The radar does not predict whether or when a token is issued. The implied value is this
+    board's own claim, not one make.fun makes. Each row carries a farm plan a reader can run
+    before or after a launch.
+  </p>
+</section>
+
 <footer class="foot">
-  <p>Implied value is this board's own claim from the sealed snapshot — not a prediction of whether or when a token is issued.</p>
-  <p class="src">Data: <code>data.js</code> · Model: TVL weighted, age and category adjusted · No network, no clock.</p>
+  <span>Static dashboard, no framework, no network. Same <code>data.js</code> in, same DOM out.</span>
 </footer>
 
 <script src="data.js"></script>
