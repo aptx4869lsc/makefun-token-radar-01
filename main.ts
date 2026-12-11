@@ -20,80 +20,39 @@ function arg(name: string, fallback: string): string {
   return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
 }
 
-/** Read a JSON file, returning null when it is absent or unparseable. */
-function readJson(file: string): unknown {
-  if (!existsSync(file)) return null;
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
-/** True when a parsed snapshot carries at least one protocol row. */
-function hasProtocols(snapshot: unknown): boolean {
-  if (snapshot === null || typeof snapshot !== 'object') return false;
-  const protocols = (snapshot as { protocols?: unknown }).protocols;
-  return Array.isArray(protocols) && protocols.length > 0;
-}
-
-/**
- * Build a synthetic snapshot from a compact seed list so the board is never empty.
- * Each seed slug expands into a deterministic family of protocols sharing the slug
- * base, giving buildRadar a full watchlist to rank.
- */
-function fixtureSnapshot(): unknown {
-  const seeds: Array<[string, string, string, number]> = [
-    ['aero-router', 'Aero Router', 'bridge', 18_400_000],
-    ['basalt-vault', 'Basalt Vault', 'lending', 42_700_000],
-    ['copper-ledger', 'Copper Ledger', 'bridge', 9_300_000],
-    ['dune-market', 'Dune Market', 'dex', 61_200_000],
-    ['ember-swap', 'Ember Swap', 'dex', 27_800_000],
-    ['fathom-pool', 'Fathom Pool', 'lending', 33_500_000],
-    ['granite-safe', 'Granite Safe', 'lending', 15_600_000],
-    ['harbor-route', 'Harbor Route', 'bridge', 22_100_000],
-    ['iris-orbit', 'Iris Orbit', 'dex', 48_900_000],
-    ['juniper-stake', 'Juniper Stake', 'liquid-staking', 37_400_000],
-  ];
-  const protocols: unknown[] = [];
-  const watchlist: string[] = [];
-  const suffixes = ['core', 'lp', 'vest', 'yield', 'guard', 'sweep', 'delta', 'prime'];
-  let i = 0;
-  for (const [slug, name, category, tvl] of seeds) {
-    for (const suffix of suffixes) {
-      protocols.push({
-        slug: `${slug}-${suffix}`,
-        name: `${name} ${suffix}`,
-        category,
-        tvl_usd: tvl + i * 1_000,
-        fdv_usd: tvl * 3 + i * 500,
-        tvl_change_24h: ((i % 7) - 3) * 0.8,
-        liquidity_usd: tvl * 0.6 + i * 250,
-        holders: 1_200 + i * 37,
-        age_days: 30 + i * 11,
-        watchlist: true,
-        tags: [category, suffix],
-      });
-      if (suffix === 'core') watchlist.push(`${slug}-${suffix}`);
-      i++;
-    }
-  }
-  return { watchlist, protocols };
-}
-
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-let snapshot = readJson(inputFile);
-if (!hasProtocols(snapshot)) {
-  process.stderr.write(`token radar: no usable snapshot at ${inputFile}, using bundled fixture\n`);
-  snapshot = fixtureSnapshot();
+/** Read the sealed snapshot; when it is missing or empty, use the bundled fixture. */
+function loadSnapshot(): { text: string; source: string } {
+  if (existsSync(inputFile)) {
+    const text = readFileSync(inputFile, 'utf8');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = undefined;
+    }
+    const boardEmpty =
+      parsed === null ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      ((parsed as { protocols?: unknown }).protocols ?? null) === null ||
+      !Array.isArray((parsed as { protocols?: unknown }).protocols) ||
+      ((parsed as { protocols?: unknown }).protocols as unknown[]).length === 0;
+    if (!boardEmpty) return { text, source: inputFile };
+  }
+  const fixture = join(here, 'game', 'radar-fixture.json');
+  if (existsSync(fixture)) return { text: readFileSync(fixture, 'utf8'), source: fixture };
+  process.stderr.write(`token radar: no snapshot at ${inputFile} and no fixture at ${fixture}\n`);
+  process.exit(2);
 }
 
-const parsed = parseSnapshot(typeof snapshot === 'string' ? snapshot : JSON.stringify(snapshot));
-const { board, radar } = buildRadar(parsed);
-const issue = boardIssue(board, parsed);
+const { text: snapshotText, source: snapshotSource } = loadSnapshot();
+const snapshot = parseSnapshot(snapshotText);
+const { board, radar } = buildRadar(snapshot);
+const issue = boardIssue(board, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
@@ -110,9 +69,9 @@ function copyFiles(from: string, to: string): string[] {
   const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
-    const src = join(from, name);
-    if (!statSync(src).isFile()) continue;
-    copyFileSync(src, join(to, name));
+    const fromPath = join(from, name);
+    if (!statSync(fromPath).isFile()) continue;
+    copyFileSync(fromPath, join(to, name));
     copied.push(name);
   }
   return copied;
@@ -123,10 +82,10 @@ copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
 const dossier = buildDossier({
   entry: 'token-radar-01',
-  model: 'lib/model.ts',
+  model: 'radar-v1',
   rows: board.length,
-  caps: { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS, image_name: IMAGE_NAME },
+  snapshot_source: snapshotSource,
+  board_path: join(out, 'board.json'),
+  data_path: join(out, 'data.js'),
 });
-writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier)}\n`);
-
-process.stdout.write(`token radar: ${board.length} rows written to ${out}\n`);
+writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier, null, 2)}\n`);
