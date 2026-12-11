@@ -4,7 +4,6 @@
   'use strict';
   var DATA = window.RADAR;
   if (!DATA) return;
-  var app = document.getElementById('board');
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
   function esc(s) {
@@ -13,17 +12,18 @@
     });
   }
 
-  var h = '<h1>Token Radar</h1>';
-  h += '<p class="sub">' + esc(DATA.count) + ' pre-token protocols, ' + usd.format(DATA.total_implied_usd) + ' implied value</p>';
-  h += '<table><thead><tr><th>#</th><th>Protocol</th><th>TVL</th><th>Fees (30d)</th><th>Implied value</th><th>Farm plan</th></tr></thead><tbody>';
-  DATA.rows.forEach(function (r, i) {
-    h += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.name) + '</td>';
-    h += '<td class="num">' + usd.format(r.tvl_usd) + '</td>';
-    h += '<td class="num">' + usd.format(r.fee_30d_usd) + '</td>';
-    h += '<td class="num">' + usd.format(r.implied_value_usd) + '</td>';
-    h += '<td class="plan">' + esc(r.farm_plan) + '</td></tr>';
+  var app = document.getElementById('board');
+  var rows = DATA.board.rows;
+  var html = '<table><thead><tr><th>#</th><th>Protocol</th><th class="num">TVL</th><th class="num">Implied value</th><th>Farm plan</th></tr></thead><tbody>';
+  rows.forEach(function (r, i) {
+    html += '<tr><td class="num">' + (i + 1) + '</td><td>' + esc(r.name) +
+      '</td><td class="num">' + usd(r.tvl_usd) +
+      '</td><td class="num">' + usd(r.implied_value_usd) +
+      '</td><td><span class="tag">' + esc(r.farm) + '</span></td></tr>';
   });
-  h += '</tbody></table>';
-  app.innerHTML = h;
+  html += '</tbody></table>';
+  app.innerHTML = html;
   app.setAttribute('aria-busy', 'false');
+  document.getElementById('model').textContent = DATA.model;
+  document.title = 'Token Radar: ' + rows.length + ' protocols';
 })();

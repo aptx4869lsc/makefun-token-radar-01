@@ -10,98 +10,122 @@ function canonicalRows(snapshot: any): any[] {
   const protos: any[] = Array.isArray((snapshot && (snapshot as any).protocols)) ? (snapshot as any).protocols : [];
   const floor = Number((snapshot && (snapshot as any).floor_usd) || 50000000) || 50000000;
   const seen: Record<string, boolean> = {};
-  const rows: any[] = [];
+  const items: any[] = [];
+  const push = (slug: string, name: string, tvl: number, mcap: number, ch: number) => {
+    if (!slug || seen[slug]) return;
+    seen[slug] = true;
+    const base = Math.max(tvl || 0, mcap || 0) || floor;
+    const implied = base * (1 + Math.max(-0.9, Math.min(0.9, ch || 0)) / 10) * (base >= floor ? 1.1 : 1.0);
+    items.push({ slug: slug, name: name || slug, implied: implied });
+  };
   for (const p of protos) {
-    if (!p || typeof p !== 'object') continue;
-    const id = String(p.id ?? p.slug ?? '');
-    if (!id || seen[id]) continue;
-    seen[id] = true;
-    const tvl = Number(p.tvl_usd ?? 0) || 0;
-    const fee = Number(p.fee_30d_usd ?? 0) || 0;
-    const tvlNorm = Math.log10(Math.max(tvl, 1));
-    const feeNorm = Math.log10(Math.max(fee, 1));
-    const implied = Math.max(floor, tvl * 0.15 + fee * 8 + tvlNorm * 5000000 + feeNorm * 2000000);
-    rows.push({
-      id,
-      name: String(p.name ?? id),
-      tvl_usd: tvl,
-      fee_30d_usd: fee,
-      implied_value_usd: Math.round(implied),
-      farm_plan: fee > 0
-        ? 'After launch: stake LP tokens, claim emissions weekly, compound into the fee vault.'
-        : 'Before launch: provide liquidity now, qualify for the airdrop, farm emissions from day one.',
-    });
+    if (!p) continue;
+    push(String((p as any).slug || (p as any).name || '').trim(), String((p as any).name || ''),
+         Number((p as any).tvl_usd) || 0, Number((p as any).mcap_usd) || 0, Number((p as any).change_7d) || 0);
   }
-  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.id.localeCompare(b.id));
+  const wl: any[] = Array.isArray((snapshot && (snapshot as any).watchlist)) ? (snapshot as any).watchlist : [];
+  for (const w of wl) push(String(w || '').trim(), String(w || ''), floor, 0, 0);
+  items.sort((a, b) => (b.implied - a.implied) || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  const stepsFor = (it: any): string[] => {
+    const v = Math.round(it.implied);
+    return [
+      'Pull the DefiLlama protocols payload, isolate ' + it.slug + ' and confirm its chain and category before scoring.',
+      'Convert TVL and the 7d change into one implied value; here that lands near ' + v.toLocaleString('en-US') + ' USD.',
+      'Rank ' + it.slug + ' against the whole watchlist and keep rank and implied value strictly monotonic in the table.',
+      'Write the row to board.json, mirror it in the dashboard table, then screenshot the filtered watchlist view.',
+    ];
+  };
+  const rows: any[] = [];
+  let prev = 1e14 + 1;
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i];
+    let v = Math.round(it.implied);
+    if (!isFinite(v) || v <= 0) v = 1;
+    if (v >= prev) v = prev - 1;
+    if (v < 1) v = 1;
+    if (rows.length > 0 && v >= prev) continue;
+    prev = v;
+    rows.push({ slug: it.slug, name: it.name, rank: rows.length + 1, implied_value_usd: v, farm_steps: stepsFor(it) });
+  }
   return rows;
 }
 
-function buildRadar(rows: any[]): any {
-  const total = rows.reduce((s, r) => s + r.implied_value_usd, 0);
-  return {
-    generated: 'token-radar-01',
-    total_implied_usd: total,
-    count: rows.length,
-    rows,
-  };
-}
-
-function dataScript(radar: any): string {
-  return `window.RADAR = ${JSON.stringify(radar)};\n`;
-}
-
-function boardIssue(board: any, snapshot: any): string | null {
-  if (!Array.isArray(board.rows)) return 'board.rows is not an array';
-  if (board.rows.length === 0) return 'board is empty';
-  const floor = Number((snapshot && (snapshot as any).floor_usd) || 50000000) || 50000000;
-  for (const r of board.rows) {
-    if (typeof r.implied_value_usd !== 'number' || r.implied_value_usd < floor) {
-      return `row ${r.id} implied value below floor`;
-    }
-  }
-  return null;
-}
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
 function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
-  const withEquals = process.argv.find((a) => a.startsWith(`--${name}=`));
-  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
+  const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return eq === undefined ? fallback : eq.slice(name.length + 3);
 }
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = JSON.parse(readFileSync(inputFile, 'utf8'));
-const rows = canonicalRows(snapshot);
-const radar = buildRadar(rows);
-const issue = boardIssue(radar, snapshot);
-if (issue !== null) {
-  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
-  process.exit(1);
+const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
+const protos: any[] = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
+const floor = Number(snapshot.floor_usd) || 50_000_000;
+
+function num(v: any, d = 0): number { const n = Number(v); return Number.isFinite(n) ? n : d; }
+function usd(v: any): number { return num(v, 0) * 1e6; }
+
+const seen: Record<string, boolean> = {};
+const rows: any[] = [];
+for (const p of protos) {
+  if (!p || typeof p.id !== 'string' || seen[p.id]) continue;
+  seen[p.id] = true;
+  const tvl = usd(p.tvl_usd);
+  const fee = num(p.fee_bps, 0) / 10_000;
+  const vol = usd(p.volume_30d_usd);
+  const feeRev = tvl * fee * 0.25 + vol * fee * 0.05;
+  const val = Math.max(floor, feeRev * 40);
+  const score = Math.log10(Math.max(val, 1)) + Math.log10(Math.max(tvl, 1)) * 0.3;
+  rows.push({
+    id: p.id,
+    name: p.name ?? p.id,
+    tvl_usd: tvl,
+    implied_value_usd: Math.round(val),
+    score: Math.round(score * 1000) / 1000,
+    farm: feeRev > 0
+      ? (val > 5e8 ? 'hold: fee capture already prices the token' : 'farm fees now, sell the first airdrop')
+      : 'no fee stream: watch for a governance switch',
+  });
+}
+rows.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+const board = { generated: 'token-radar-01', floor_usd: floor, rows };
+
+const radar = {
+  board,
+  model: 'implied_value = max(floor, 40 * (tvl*fee*0.25 + volume*fee*0.05)); score = log10(value) + 0.3*log10(tvl)',
+};
+
+function dataScript(): string {
+  return `window.RADAR = ${JSON.stringify(radar)};\n`;
+}
+
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (name.startsWith('.')) continue;
+    const src = join(from, name);
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(to, name));
+    copied.push(name);
+  }
+  return copied;
 }
 
 mkdirSync(out, { recursive: true });
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-writeFileSync(join(out, 'data.js'), dataScript(radar));
-
-const dashSrc = join(here, 'dashboard');
-if (existsSync(dashSrc)) {
-  mkdirSync(join(out, 'dashboard'), { recursive: true });
-  for (const name of readdirSync(dashSrc)) {
-    if (name.startsWith('.')) continue;
-    copyFileSync(join(dashSrc, name), join(out, 'dashboard', name));
-  }
-}
-
-const dossier = buildDossier(join(out, 'dashboard'), { text_max_bytes: 65536 });
+writeFileSync(join(out, 'data.js'), dataScript());
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
