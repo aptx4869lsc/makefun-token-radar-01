@@ -14,87 +14,63 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tag">Pre-token protocols ranked by what their record is worth today.</p>
+      <p class="tagline">What a pre-token protocol's record is worth today, and what to farm before it prints.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="search">
-      <span class="sr">Filter the board</span>
-      <input id="q" type="search" placeholder="Filter by name or slug" autocomplete="off">
+    <label class="field">
+      <span>Filter</span>
+      <select id="filter">
+        <option value="all">All protocols</option>
+        <option value="watchlist">Watchlist only</option>
+        <option value="defi">DeFi</option>
+        <option value="lending">Lending</option>
+        <option value="liquid-staking">Liquid staking</option>
+        <option value="bridge">Bridge</option>
+        <option value="dex">DEX</option>
+        <option value="other">Other</option>
+      </select>
     </label>
-    <label class="select">
-      <span class="sr">Filter by category</span>
-      <select id="cat"><option value="">All categories</option></select>
+    <label class="field">
+      <span>Search</span>
+      <input id="search" type="search" placeholder="slug or name" autocomplete="off">
     </label>
-    <label class="check">
-      <input id="watch" type="checkbox">
-      <span>Watchlist only</span>
-    </label>
-    <button id="reset" type="button">Reset</button>
+    <button id="expand" type="button" class="ghost">Expand all</button>
   </div>
 </header>
 
-<section class="model" id="model">
-  <h2>What this board claims</h2>
-  <p>
-    A protocol's launch is the token it may issue one day. This radar scores
-    every pre-token protocol on the sealed snapshot and answers two questions:
-    what the record is worth if it stayed as it is, and what a reader should do
-    to farm the protocol before or after it issues one. It does not predict
-    whether or when a token is issued; the implied value is this entry's own
-    claim, never make.fun's.
-  </p>
-  <ul class="metrics">
-    <li><strong id="m-total">–</strong><span>protocols scored</span></li>
-    <li><strong id="m-watch">–</strong><span>on the watchlist</span></li>
-    <li><strong id="m-value">–</strong><span>implied value, top row</span></li>
-    <li><strong id="m-cats">–</strong><span>categories</span></li>
-  </ul>
-</section>
-
 <main id="board" class="board">
+  <section class="stats" id="stats" aria-label="Board summary"></section>
+
   <table class="rank">
-    <caption class="sr">Ranked board of pre-token protocols by implied value</caption>
+    <caption class="sr-only">Ranked pre-token protocols by implied token value</caption>
     <thead>
       <tr>
-        <th scope="col" class="c-rank">#</th>
+        <th scope="col" class="num">#</th>
         <th scope="col">Protocol</th>
-        <th scope="col" class="c-num">Implied value (USD)</th>
-        <th scope="col" class="c-num">TVL</th>
+        <th scope="col" class="num">Implied value</th>
+        <th scope="col" class="num">TVL</th>
         <th scope="col">Category</th>
-        <th scope="col" class="c-flag">Watch</th>
-        <th scope="col" class="c-act"></th>
+        <th scope="col" class="num">Farm steps</th>
+        <th scope="col"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+  <p id="empty" class="empty" hidden>No protocol matches that filter.</p>
 </main>
 
-<aside id="drawer" class="drawer" hidden>
+<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
   <div class="drawer-head">
-    <h2 id="d-name">–</h2>
-    <p id="d-slug" class="slug">–</p>
-    <button id="d-close" type="button" aria-label="Close the farm plan">Close</button>
+    <h2 id="drawer-title">Protocol detail</h2>
+    <button id="drawer-close" type="button" class="ghost" aria-label="Close detail">Close</button>
   </div>
-  <dl class="d-stats">
-    <div><dt>Rank</dt><dd id="d-rank">–</dd></div>
-    <div><dt>Implied value</dt><dd id="d-value">–</dd></div>
-    <div><dt>TVL</dt><dd id="d-tvl">–</dd></div>
-    <div><dt>Age</dt><dd id="d-age">–</dd></div>
-    <div><dt>Category</dt><dd id="d-cat">–</dd></div>
-  </dl>
-  <h3>Farm plan</h3>
-  <ol id="d-steps" class="steps"></ol>
-  <p class="note">
-    A farm plan is what a reader can do with the protocol's record today. It is
-    not a prediction of a launch, and it is not financial advice.
-  </p>
+  <div id="drawer-body" class="drawer-body"></div>
 </aside>
 
 <footer class="foot">
-  <p>Sealed snapshot in, ranked board out. Same snapshot, same bytes.</p>
-  <p class="src">Data: <code>data.js</code> · Board: <code>board.json</code> · Dossier: <code>dossier.json</code></p>
+  <p>Implied value is this board's own claim from the sealed snapshot — not a prediction of whether or when a token is issued.</p>
+  <p class="model" id="model-note"></p>
 </footer>
 
 <script src="data.js"></script>
