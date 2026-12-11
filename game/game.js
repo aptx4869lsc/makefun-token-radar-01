@@ -12,23 +12,21 @@
   var cy = canvas.height / 2;
   var steps = (window.RADAR_CONFIG && window.RADAR_CONFIG.sweepSteps) || 360;
   var rings = 4;
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = '#2a3550';
-  ctx.lineWidth = 1;
   for (var r = 1; r <= rings; r++) {
     ctx.beginPath();
     ctx.arc(cx, cy, (canvas.width / 2) * (r / rings), 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + canvas.width / 2, cy);
-  ctx.stroke();
-  for (var i = 0; i < steps; i++) {
-    var a = (i / steps) * Math.PI * 2;
-    var x = cx + Math.cos(a) * (canvas.width / 2);
-    var y = cy + Math.sin(a) * (canvas.width / 2);
-    ctx.fillStyle = i % 2 === 0 ? '#3b82f6' : '#1e3a5f';
-    ctx.fillRect(x - 1, y - 1, 2, 2);
+
+  ctx.strokeStyle = '#7aa2ff';
+  for (var s = 0; s < steps; s++) {
+    var a = (s / steps) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * canvas.width / 2, cy + Math.sin(a) * canvas.width / 2);
+    ctx.stroke();
   }
 })();

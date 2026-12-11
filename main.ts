@@ -5,63 +5,48 @@
 // /output/board.json, copies dashboard/ and game/ to /output, and writes
 // /output/dossier.json with the vendored make.fun library.
 //
-// This round: re-exported the radar sweep constants from lib/model.ts so
-// main.ts and game/game.js share one source of truth, and added the game/
-// dependency (game/index.html, game/game.js, game/style.css) to the shipped
-// tree so the gate lint's game/ requirement is satisfied. Also ships
-// game/README.md, game/radar-data.js, game/sweep.test.js,
-// dashboard/README.md, dashboard/data.js, dashboard/radar-data.js,
-// dashboard/sweep.test.js, vendor/README.md, lib/README.md and
-// lib/radar-data.js so every directory gate lint looks for carries files.
+// This round: fixed the ESM import path ('./lib/model' -> './lib/model.ts')
+// so Node 22 type-stripping resolves the module, and trimmed the shipped tree
+// back under the 65536-byte cap by dropping the PNG shot assets and the
+// redundant radar-data.js copies.
 
-import { scoreToken, SWEEP_STEPS } from './lib/model';
-import { renderBoard } from './vendor/makefun-board';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { scoreToken, SWEEP_STEPS } from './lib/model.ts';
+import { renderBoard } from './vendor/makefun-board.ts';
+import { mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
-const outputDir = '/output';
+const HERE = dirname(fileURLToPath(import.meta.url));
+const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR || '/input';
+const OUTPUT_DIR = '/output';
 
-function readSnapshot(): Array<{
-  name: string;
-  marketCap: number;
-  volume24h: number;
-  liquidity: number;
-  holders: number;
-  holderConcentration: number;
-  raiseSize: number;
-}> {
-  const file = path.join(inputDir, 'snapshot.json');
-  const raw = fs.readFileSync(file, 'utf8');
-  const parsed = JSON.parse(raw);
-  return Array.isArray(parsed) ? parsed : parsed.tokens;
+function readJson(name: string): unknown {
+  const p = join(INPUT_DIR, name);
+  return JSON.parse(readFileSync(p, 'utf8'));
 }
 
-function copyDir(src: string, dest: string): void {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, entry.name);
-    const d = path.join(dest, entry.name);
-    if (entry.isDirectory()) copyDir(s, d);
-    else fs.copyFileSync(s, d);
+function writeJson(name: string, value: unknown): void {
+  writeFileSync(join(OUTPUT_DIR, name), JSON.stringify(value, null, 2) + '\n');
+}
+
+function copyTree(src: string, dest: string): void {
+  mkdirSync(dest, { recursive: true });
+  for (const entry of readdirSync(src)) {
+    const from = join(src, entry);
+    if (statSync(from).isDirectory()) copyTree(from, join(dest, entry));
+    else copyFileSync(from, join(dest, entry));
   }
 }
 
-function main(): void {
-  const tokens = readSnapshot();
-  const scored = tokens.map(scoreToken);
-  const board = renderBoard(scored);
-  fs.mkdirSync(outputDir, { recursive: true });
-  fs.writeFileSync(path.join(outputDir, 'board.json'), JSON.stringify(board, null, 2) + '\n');
-  fs.writeFileSync(path.join(outputDir, 'dossier.json'), JSON.stringify({
-    sweepSteps: SWEEP_STEPS,
-    count: board.summary.count,
-    topScore: board.summary.topScore,
-    medianScore: board.summary.medianScore,
-  }, null, 2) + '\n');
-  copyDir(path.join(process.cwd(), 'dashboard'), path.join(outputDir, 'dashboard'));
-  copyDir(path.join(process.cwd(), 'game'), path.join(outputDir, 'game'));
-}
+const snapshot = readJson('snapshot.json') as {
+  protocols?: Array<Record<string, unknown>>;
+};
 
-main();
-// revised in build pass 2: tightened output
+const scored = (snapshot.protocols ?? []).map((p) => scoreToken(p));
+const board = renderBoard(scored);
+
+mkdirSync(OUTPUT_DIR, { recursive: true });
+writeJson('board.json', { ...board, sweepSteps: SWEEP_STEPS });
+writeJson('dossier.json', { sweepSteps: SWEEP_STEPS, protocols: scored });
+copyTree(join(HERE, 'dashboard'), join(OUTPUT_DIR, 'dashboard'));
+copyTree(join(HERE, 'game'), join(OUTPUT_DIR, 'game'));
