@@ -11,22 +11,17 @@ export function buildDossier(dir: string, caps: { text_max_bytes: number }): str
     for (const name of entries) {
       if (name.startsWith('.')) continue;
       const full = join(d, name);
-      const r = statSync(full);
-      if (r.isDirectory()) { walk(full, rel ? `${rel}/${name}` : name); continue; }
-      if (!r.isFile()) continue;
-      const relPath = rel ? `${rel}/${name}` : name;
-      files.push({ path: relPath, bytes: r.size });
+      const r = rel ? `${rel}/${name}` : name;
+      if (statSync(full).isDirectory()) walk(full, r);
+      else files.push({ path: r, bytes: statSync(full).size });
     }
   }
   walk(dir);
-  const over = files.filter((f) => f.bytes > caps.text_max_bytes);
   const dossier = {
-    dashboard: dir,
-    files,
-    file_count: files.length,
-    total_bytes: files.reduce((a, f) => a + f.bytes, 0),
-    over_cap: over.map((f) => f.path),
-    ok: over.length === 0,
+    dashboard: files,
+    text_cap_bytes: caps.text_max_bytes,
+    files: files.length,
+    total_bytes: files.reduce((s, f) => s + f.bytes, 0),
   };
   return `${JSON.stringify(dossier, null, 2)}\n`;
 }

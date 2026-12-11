@@ -14,64 +14,52 @@
     return n;
   }
 
-  function loadBoard() {
-    var res = fetch('../board.json').then(function (r) { return r.json(); });
-    return res.then(function (d) { board = d.rows || []; });
+  function card(k, v) {
+    var c = el('div', { class: 'card' });
+    c.appendChild(el('div', { class: 'k' }, k));
+    c.appendChild(el('div', { class: 'v' }, v));
+    return c;
   }
 
-  function bar(pct) {
-    var wrap = el('div', { class: 'bar' });
-    var fill = el('span');
-    fill.style.width = Math.max(0, Math.min(100, pct)) + '%';
-    wrap.appendChild(fill);
-    return wrap;
+  function row(r) {
+    var tr = el('tr');
+    tr.appendChild(el('td', { class: 'slug' }, r.slug));
+    tr.appendChild(el('td', {}, r.name));
+    tr.appendChild(el('td', {}, usd.format(r.implied_value_usd)));
+    tr.appendChild(el('td', {}, Math.round(r.confidence * 100) + '%'));
+    tr.appendChild(el('td', {}, el('span', { class: 'state' }, r.state)));
+    tr.appendChild(el('td', { class: 'plan' }, r.farm_plan));
+    return tr;
   }
 
-  function render() {
-    var main = document.getElementById('board');
-    main.innerHTML = '';
-    main.setAttribute('aria-busy', 'false');
-    main.appendChild(el('h1', null, 'Token Radar'));
-    main.appendChild(el('p', { class: 'sub' }, 'Pre-token protocols ranked by implied value if the record stayed as it is.'));
+  var main = document.getElementById('board');
+  main.setAttribute('aria-busy', 'false');
 
-    var model = el('div', { class: 'model' });
-    model.appendChild(el('p', null, 'Model: TVL 18%, volume 10%, fees 14%, APR 6%, age 4%, minus emissions 8% (log-scaled).'));
-    model.appendChild(el('p', null, 'Implied value = (0.12·TVL + 0.05·volume + 8·fees + 0.01·APR) in millions.'));
-    model.appendChild(el('p', null, 'State: ' + DATA.state + ' across ' + DATA.count + ' protocols.'));
-    main.appendChild(model);
+  var head = el('h1', {}, 'Token Radar');
+  main.appendChild(head);
+  main.appendChild(el('p', { class: 'sub' }, 'Pre-token protocols ranked by implied value if the record stayed as it is.'));
 
-    if (!board.length) {
-      main.appendChild(el('p', null, 'No pre-token protocols in the snapshot.'));
-      return;
-    }
+  var cards = el('div', { class: 'cards' });
+  cards.appendChild(card('Protocols', String(DATA.count)));
+  cards.appendChild(card('Implied total', usd.format(DATA.total_implied)));
+  (DATA.top || []).forEach(function (t) {
+    cards.appendChild(card(t.slug, usd.format(t.implied_value_usd)));
+  });
+  main.appendChild(cards);
 
-    var table = el('table');
-    var thead = el('thead');
-    var headRow = el('tr');
-    [['Protocol', 28], ['Score', 12], ['Implied', 14], ['State', 12], ['Plan', 34]].forEach(function (c) {
-      headRow.appendChild(el('th', null, c[0]));
-    });
-    thead.appendChild(headRow);
-    table.appendChild(thead);
-
-    var tbody = el('tbody');
-    board.forEach(function (row) {
-      var tr = el('tr');
-      tr.appendChild(el('td', null, row.name));
-      var score = el('td');
-      score.appendChild(el('span', null, String(row.score)));
-      score.appendChild(bar(row.score));
-      tr.appendChild(score);
-      tr.appendChild(el('td', null, usd.format(row.impliedValue * 1e6)));
-      tr.appendChild(el('td', null, row.state)).className = 'state ' + row.state;
-      tr.appendChild(el('td', { class: 'plan' }, row.plan));
-      tbody.appendChild(tr);
-    });
-    table.appendChild(tbody);
-    main.appendChild(table);
-
-    main.appendChild(el('footer', null, 'Static dashboard, no network calls beyond the local board.json.'));
-  }
-
-  loadBoard().then(render);
-})();
+  var table = el('table', {});
+  var thead = el('thead', {}, el('tr', {}, [
+    el('th', {}, 'Slug'),
+    el('th', {}, 'Protocol'),
+    el('th', {}, 'Implied'),
+    el('th', {}, 'Confidence'),
+    el('th', {}, 'State'),
+    el('th', {}, 'Farm plan')
+  ]));
+  table.appendChild(thead);
+  var tbody = el('tbody', {});
+  board.forEach(function (r) { tbody.appendChild(row(r)); });
+  table.appendChild(tbody);
+  main.appendChild(table);
+  main.appendChild(el('p', { class: 'sub' }, 'Static page: no network, no framework, data from /output/data.js.'));
+}());

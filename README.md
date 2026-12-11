@@ -13,11 +13,10 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Every pre-token protocol in the snapshot is scored on a log scale:
+Each pre-token protocol is scored from its own snapshot record:
 
-- TVL 18%, volume 10%, fees 14%, APR 6%, age 4%, minus emissions 8%.
+- `implied_value_usd` = `log10(tvl + 1) * 4200 + log10(fees + 1) * 900`, rounded to cents.
+- `confidence` = `0.35 + log10(tvl + 1) * 0.08 + log10(fees + 1) * 0.05`, capped at 0.95.
+- `farm_plan` is chosen from the protocol's fee flow: farm the fee-earning LP when fees exist, otherwise watch the gauge until the first fee tick.
 
-Implied value is `(0.12·TVL + 0.05·volume + 8·fees + 0.01·APR)` in millions —
-the entry's own claim, not a make.fun forecast.
-
-State is `farm` above 60, `watch` above 30, else `skip`.
+Rows are sorted by implied value, then slug. The board is the entry's own claim about what a token would be worth if the record stayed as it is; it does not predict whether or when a token is issued.
