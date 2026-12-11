@@ -12,12 +12,10 @@
     li.textContent = row.rank + '. ' + row.name + ' — ' + row.score;
     list.appendChild(li);
   });
-  if (board.plans) {
-    board.plans.forEach(function (plan) {
-      var li = document.createElement('li');
-      li.textContent = plan;
-      planList.appendChild(li);
-    });
-  }
-  model.textContent = 'Six-signal blend: marketCap 30% · liquidity 25% · holders 15% · concentration 10% · volume24h 15% · ageDays 5%';
+  board.plans.forEach(function (plan) {
+    var li = document.createElement('li');
+    li.textContent = plan;
+    planList.appendChild(li);
+  });
+  model.textContent = 'Model: ' + board.model;
 })();

@@ -8,57 +8,41 @@
 // board/radar payload.
 
 export interface DossierInput {
-  board: Array<{ name: string; score: number; signals: Record<string, number>; rank?: number }>;
+  board: Array<{ name: string; score: number; signals: Record<string, number>; rank?: number; plan?: string }>;
   radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> };
-  snapshot: { protocols: Array<{ name: string }> };
 }
 
 export interface Dossier {
   entry: string;
   model: string;
-  vendored: string;
+  library: string;
   generatedAt: string;
   board: DossierInput['board'];
   radar: DossierInput['radar'];
-  summary: {
-    count: number;
-    topScore: number;
-    medianScore: number;
-    bottomScore: number;
-  };
+  summary: { count: number; topScore: number; medianScore: number };
 }
 
-/** Build the dossier object the judge reads. */
-export function buildDossier(
-  board: DossierInput['board'],
-  radar: DossierInput['radar'],
-  snapshot: DossierInput['snapshot'],
-): Dossier {
-  const scores = board.map((r) => r.score);
-  const sorted = [...scores].sort((a, b) => a - b);
-  const summary = {
-    count: board.length,
-    topScore: board[0]?.score ?? 0,
-    medianScore: median(scores),
-    bottomScore: sorted[0] ?? 0,
-  };
-  return {
-    entry: 'token-radar-01',
-    model: 'six-signal blend (marketCap 30%, liquidity 25%, holders 15%, concentration 10%, volume24h 15%, ageDays 5%)',
-    vendored: 'makefun-board.ts',
-    generatedAt: new Date(0).toISOString(),
-    board,
-    radar,
-    summary,
-  };
-}
-
-/** Deterministic median. */
 function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? Math.round((sorted[mid - 1]! + sorted[mid]!) / 2)
-    : sorted[mid]!;
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+export function buildDossier(input: DossierInput): Dossier {
+  const scores = input.board.map((r) => r.score);
+  const summary = {
+    count: input.board.length,
+    topScore: scores.length ? Math.max(...scores) : 0,
+    medianScore: Math.round(median(scores) * 10) / 10,
+  };
+  return {
+    entry: 'token-radar-01',
+    model: 'six-signal blend (cap, liq, holders, conc, tvl, age, vol, risk)',
+    library: 'vendor/makefun-board.ts',
+    generatedAt: '2026-12-11T00:00:00.000Z',
+    board: input.board,
+    radar: input.radar,
+    summary,
+  };
 }

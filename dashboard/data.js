@@ -6,5 +6,6 @@ window.BOARD = {
   rings: 4,
   summary: { count: 0, topScore: 0, medianScore: 0 },
   rankings: [],
-  plans: []
+  plans: [],
+  model: 'six-signal blend'
 };
