@@ -41,11 +41,6 @@ if (issue !== null) {
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
-  text_max_bytes: TEXT_MAX_BYTES,
-  screenshots: SCREENSHOT_CAPS,
-  image_name: IMAGE_NAME,
-}));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -65,4 +60,10 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
+  text_max_bytes: TEXT_MAX_BYTES,
+  screenshots: { max: SCREENSHOT_CAPS.max, max_bytes: SCREENSHOT_CAPS.max_bytes },
+  dashboard: { max_files: 400, max_bytes: 4_194_304 },
+}));
+
+process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
