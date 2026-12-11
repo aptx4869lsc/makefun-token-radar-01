@@ -11,17 +11,47 @@
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
 
-export interface DossierCaps {
-  text_max_bytes: number;
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+function readText(p: string): string {
+  try {
+    if (statSync(p).size > 65536) return '';
+    return readFileSync(p, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const screenshots: string[] = [];
-  const text = `Token Radar 01 dashboard dossier\n`;
+function listFiles(dir: string, base = dir): string[] {
+  const out: string[] = [];
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) out.push(...listFiles(p, base));
+    else out.push(p.slice(base.length + 1));
+  }
+  return out.sort();
+}
+
+export function buildDossier(dir: string, caps: { text_max_bytes: number }): string {
+  const files = listFiles(dir);
+  const shots = files.filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
+  const texts: Record<string, string> = {};
+  for (const f of files) {
+    if (/\.(png|jpe?g|webp)$/i.test(f)) continue;
+    texts[f] = readText(join(dir, f)).slice(0, caps.text_max_bytes);
+  }
   const dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots,
-    text,
+    screenshots: shots,
+    text: texts,
   };
-  return `${JSON.stringify(dossier)}\n`;
+  return JSON.stringify(dossier, null, 2) + '\n';
 }
