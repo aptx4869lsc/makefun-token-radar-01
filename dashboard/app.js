@@ -16,11 +16,11 @@
   }
 
   function visible() {
-    return DATA.board.filter(function (r) {
+    return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0 && r.slug.indexOf(state.q) < 0) return false;
+      if (state.q && (r.name + r.slug).toLowerCase().indexOf(state.q) < 0) return false;
       return true;
-    }).slice().sort(function (a, b) {
+    }).sort(function (a, b) {
       var av = a[state.sort], bv = b[state.sort];
       if (typeof av === 'string') return state.dir * av.localeCompare(bv);
       return state.dir * (av - bv);
@@ -28,86 +28,73 @@
   }
 
   function render() {
-    var cats = {};
-    DATA.board.forEach(function (r) { cats[r.category] = true; });
-    var catOpts = Object.keys(cats).sort().map(function (c) {
-      return '<option' + (c === state.category ? ' selected' : '') + '>' + esc(c) + '</option>';
-    }).join('');
-
-    var rows = visible().map(function (r) {
-      var neg = r.growth_7d < 0 ? ' neg' : '';
-      return '<tr data-slug="' + esc(r.slug) + '">' +
-        '<td>' + r.rank + '</td>' +
-        '<td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>' +
-        '<td class="num">' + usd.format(r.implied_value_usd) + '</td>' +
-        '<td class="num' + neg + '">' + (r.growth_7d > 0 ? '+' : '') + r.growth_7d.toFixed(1) + '%</td>' +
-        '<td class="num">' + usd.format(r.tvl_usd) + '</td>' +
-        '<td>' + (r.watchlisted ? '<span class="badge">watchlist</span>' : '') + '</td>' +
-        '</tr>';
-    }).join('');
-
-    app.innerHTML =
-      '<h1>Token Radar</h1>' +
-      '<p class="sub">Pre-token protocols ranked by implied value from the sealed snapshot. ' +
-      DATA.totals.pre_token + ' protocols, ' + DATA.totals.watchlisted + ' on the watchlist.</p>' +
-      '<div class="panel">' +
-        '<div class="filters">' +
-          '<input id="q" type="search" placeholder="Search name or slug" value="' + esc(state.q) + '">' +
-          '<select id="cat">' + catOpts + '</select>' +
-        '</div>' +
-        '<table><thead><tr>' +
-          '<th>#</th><th>Protocol</th>' +
-          '<th data-sort="implied_value_usd">Implied value</th>' +
-          '<th data-sort="growth_7d">7d</th>' +
-          '<th data-sort="tvl_usd">TVL</th>' +
-          '<th>Watchlist</th>' +
-        '</tr></thead><tbody>' + rows + '</tbody></table>' +
-      '</div>' +
-      '<div id="drawer" class="panel drawer"></div>' +
-      '<footer>Implied value is this entry\'s own claim from the snapshot\'s figures, not a make.fun forecast.</footer>';
-
-    document.getElementById('q').addEventListener('input', function (e) {
-      state.q = e.target.value; render();
+    var rows = visible();
+    var html = '<h1>Token Radar</h1>';
+    html += '<p class="sub">' + rows.length + ' pre-token protocols ranked by implied value. Click a row for the farm plan.</p>';
+    html += '<div class="controls">';
+    html += '<input id="q" type="search" placeholder="Search protocols…" value="' + esc(state.q) + '">';
+    html += '<select id="cat"><option value="all">All categories</option>';
+    DATA.categories.forEach(function (c) {
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
     });
-    document.getElementById('cat').addEventListener('change', function (e) {
-      state.category = e.target.value; render();
+    html += '</select></div>';
+    html += '<table><thead><tr>';
+    [['name', 'Protocol'], ['category', 'Category'], ['tvl_usd', 'TVL'], ['implied_value_usd', 'Implied value'], ['score', 'Score']].forEach(function (col) {
+      html += '<th data-sort="' + col[0] + '">' + col[1] + '</th>';
     });
-    Array.prototype.forEach.call(document.querySelectorAll('th[data-sort]'), function (th) {
-      th.addEventListener('click', function () {
-        var key = th.getAttribute('data-sort');
-        if (state.sort === key) state.dir *= -1; else { state.sort = key; state.dir = -1; }
-        render();
-      });
+    html += '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      html += '<tr class="row' + (state.selected === r.slug ? ' selected' : '') + '" data-slug="' + esc(r.slug) + '">';
+      html += '<td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>';
+      html += '<td>' + esc(r.category) + '</td>';
+      html += '<td>' + usd.format(r.tvl_usd) + '</td>';
+      html += '<td>' + usd.format(r.implied_value_usd) + '</td>';
+      html += '<td>' + num.format(r.score) + '</td>';
+      html += '</tr>';
     });
-    Array.prototype.forEach.call(document.querySelectorAll('tbody tr'), function (tr) {
-      tr.addEventListener('click', function () {
-        state.selected = tr.getAttribute('data-slug');
-        renderDrawer();
-      });
-    });
-    if (state.selected) renderDrawer();
+    html += '</tbody></table>';
+    app.innerHTML = html;
+    app.setAttribute('aria-busy', 'false');
+    renderDrawer();
   }
 
   function renderDrawer() {
     var d = document.getElementById('drawer');
     if (!d) return;
-    var r = DATA.board.find(function (x) { return x.slug === state.selected; });
-    if (!r) { d.className = 'panel drawer'; d.innerHTML = ''; return; }
-    d.className = 'panel drawer open';
-    d.innerHTML =
-      '<h2>' + esc(r.name) + ' <small>(' + esc(r.slug) + ')</small></h2>' +
-      '<dl class="kv">' +
-        '<dt>Implied value</dt><dd>' + usd.format(r.implied_value_usd) + '</dd>' +
-        '<dt>Implied FDV</dt><dd>' + usd.format(r.implied_fdv_usd) + '</dd>' +
-        '<dt>TVL</dt><dd>' + usd.format(r.tvl_usd) + '</dd>' +
-        '<dt>7d growth</dt><dd>' + r.growth_7d.toFixed(1) + '%</dd>' +
-        '<dt>Liquidity</dt><dd>' + usd.format(r.liquidity_usd) + '</dd>' +
-        '<dt>Age (days)</dt><dd>' + num.format(r.age_days) + '</dd>' +
-        '<dt>Holders</dt><dd>' + num.format(r.holders) + '</dd>' +
-        '<dt>Txns 30d</dt><dd>' + num.format(r.txns_30d) + '</dd>' +
-      '</dl>' +
-      '<div class="plan"><strong>Farm plan:</strong> ' + esc(r.farm_plan) + '</div>';
+    if (!state.selected) { d.className = 'drawer'; d.innerHTML = ''; return; }
+    var r = DATA.rows.find(function (x) { return x.slug === state.selected; });
+    if (!r) return;
+    d.className = 'drawer open';
+    d.innerHTML = '<h2>' + esc(r.name) + '</h2>';
+    d.innerHTML += '<div class="kv"><span>Category</span><span>' + esc(r.category) + '</span></div>';
+    d.innerHTML += '<div class="kv"><span>TVL</span><span>' + usd.format(r.tvl_usd) + '</span></div>';
+    d.innerHTML += '<div class="kv"><span>24h volume</span><span>' + usd.format(r.volume_24h_usd) + '</span></div>';
+    d.innerHTML += '<div class="kv"><span>Fee bps</span><span>' + num.format(r.fee_bps) + '</span></div>';
+    d.innerHTML += '<div class="kv"><span>Implied value</span><span>' + usd.format(r.implied_value_usd) + '</span></div>';
+    d.innerHTML += '<div class="kv"><span>Score</span><span>' + num.format(r.score) + '</span></div>';
+    d.innerHTML += '<div class="plan"><strong>Farm plan:</strong> ' + esc(r.farm_plan) + '</div>';
   }
 
-  render();
+  app.addEventListener('click', function (e) {
+    var th = e.target.closest('th');
+    if (th) {
+      var s = th.dataset.sort;
+      if (state.sort === s) state.dir *= -1; else { state.sort = s; state.dir = -1; }
+      render();
+      return;
+    }
+    var tr = e.target.closest('tr.row');
+    if (tr) { state.selected = tr.dataset.slug; render(); }
+  });
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var q = document.getElementById('q');
+    var cat = document.getElementById('cat');
+    if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
+    if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
+    var d = document.createElement('aside');
+    d.id = 'drawer';
+    document.body.appendChild(d);
+    render();
+  });
 })();

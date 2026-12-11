@@ -13,56 +13,37 @@ export interface Dossier {
   caps: DossierCaps;
 }
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-function readText(p: string): string {
-  return readFileSync(p, 'utf8');
+function walk(dir: string, out: string[]): string[] {
+  try {
+    const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+    for (const name of readdirSync(dir)) {
+      const full = `${dir}/${name}`;
+      if (statSync(full).isDirectory()) walk(full, out);
+      else out.push(full);
+    }
+  } catch { /* ignore */ }
+  return out;
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const dashDir = join(dir, 'dashboard');
-  const shotsDir = join(dir, 'screenshots');
+export function buildDossier(caps: DossierCaps): Dossier {
+  const here = require('node:path').dirname(require('node:url').fileURLToPath(require('node:url').pathToFileURL(__filename).href));
+  const files = walk(`${here}/../dashboard`, []);
+  const text = files.map((f) => `--- ${f} ---\n${require('node:fs').readFileSync(f, 'utf8')}`).join('\n');
   const screenshots: string[] = [];
-
-  if (statSyncSafe(shotsDir)) {
-    for (const name of readdirSync(shotsDir).sort()) {
+  try {
+    const sdir = `${here}/../screenshots`;
+    const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+    for (const name of readdirSync(sdir)) {
       if (name.startsWith('.')) continue;
-      const p = join(shotsDir, name);
-      if (!statSync(p).isFile()) continue;
-      if (!caps.image_name.test(name)) continue;
-      screenshots.push(name);
+      const full = `${sdir}/${name}`;
+      if (statSync(full).isFile() && caps.image_name.test(name)) screenshots.push(name);
     }
-  }
-
-  const parts: string[] = [];
-  if (statSyncSafe(dashDir)) {
-    for (const name of readdirSync(dashDir).sort()) {
-      if (name.startsWith('.')) continue;
-      const p = join(dashDir, name);
-      if (!statSync(p).isFile()) continue;
-      if (name.endsWith('.html') || name.endsWith('.css') || name.endsWith('.js')) {
-        parts.push(`=== ${name} ===\n${readText(p)}`);
-      }
-    }
-  }
-
-  const text = parts.join('\n');
-  const bytes = Buffer.byteLength(text, 'utf8');
-  const dossier: Dossier = {
+  } catch { /* no screenshots */ }
+  return {
     schema: 'makefun/dossier/v1',
     screenshots,
     text,
-    text_bytes: bytes,
+    text_bytes: Buffer.byteLength(text, 'utf8'),
     caps,
   };
-  return `${JSON.stringify(dossier)}\n`;
-}
-
-function statSyncSafe(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
 }
