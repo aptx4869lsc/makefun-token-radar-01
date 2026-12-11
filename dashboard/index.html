@@ -14,71 +14,84 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">Pre-token protocols ranked by what their record is worth today.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
     <label class="field">
       <span>Category</span>
-      <select id="filter-category">
+      <select id="category" aria-label="Filter by category">
         <option value="all">All categories</option>
       </select>
     </label>
     <label class="field">
       <span>Watchlist only</span>
-      <input type="checkbox" id="filter-watch">
+      <input id="watch" type="checkbox">
     </label>
     <label class="field">
       <span>Min implied value</span>
-      <input type="number" id="filter-min" min="0" step="1" value="0">
+      <input id="minvalue" type="number" min="0" step="1" value="0">
     </label>
-    <button type="button" id="reset">Reset</button>
+    <button id="reset" type="button">Reset filters</button>
   </div>
 </header>
 
-<section class="summary" aria-labelledby="summary-title">
-  <h2 id="summary-title">The board at a glance</h2>
-  <ul class="stats">
-    <li><span id="stat-rows">0</span><em>protocols ranked</em></li>
-    <li><span id="stat-watch">0</span><em>on the watchlist</em></li>
-    <li><span id="stat-value">0</span><em>total implied value (USD)</em></li>
-    <li><span id="stat-top">—</span><em>highest ranked protocol</em></li>
-  </ul>
-  <p class="note">
-    A protocol&rsquo;s launch is the token it may issue one day. This board prices
-    the record as it stands today and tells you what to farm before or after a
-    token is issued. It does not predict whether or when a token arrives.
-  </p>
-</section>
+<main id="board" class="layout">
+  <section class="board" aria-labelledby="board-title">
+    <div class="board-head">
+      <h2 id="board-title">Ranked board</h2>
+      <p class="muted" id="board-count"></p>
+    </div>
+    <div class="table-wrap">
+      <table class="rows">
+        <thead>
+          <tr>
+            <th class="col-rank" scope="col">Rank</th>
+            <th class="col-name" scope="col">Protocol</th>
+            <th class="col-cat" scope="col">Category</th>
+            <th class="col-tvl" scope="col">TVL</th>
+            <th class="col-val" scope="col">Implied value</th>
+            <th class="col-watch" scope="col">Watch</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="empty" hidden>No protocols match these filters.</p>
+  </section>
 
-<main id="board" class="board">
-  <table class="rank">
-    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="num">Rank</th>
-        <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col" class="num">Implied value (USD)</th>
-        <th scope="col">Watchlist</th>
-        <th scope="col">Farm plan</th>
-      </tr>
-    </thead>
-    <tbody id="rank-body"></tbody>
-  </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+  <aside class="radar" aria-labelledby="radar-title">
+    <h2 id="radar-title">How the radar reads a protocol</h2>
+    <ol class="model">
+      <li><b>Record weight.</b> TVL carries most of the score; a protocol nobody watches is worth less than the same TVL watched by many.</li>
+      <li><b>Age modulation.</b> Younger protocols get a lift, older ones a discount, on the theory that a launch is a live option, not a museum piece.</li>
+      <li><b>Category spread.</b> Lending, DEX, bridge and restaking are scored on their own curve so a $10M DEX is not compared to a $10M money market.</li>
+      <li><b>Implied value.</b> The board states what the record is worth today if the token never comes; it is the entry's own claim, not a make.fun forecast.</li>
+      <li><b>Farm plan.</b> Every row carries concrete steps a reader can run before or after a token is issued.</li>
+    </ol>
+    <p class="muted">The model is deterministic: same snapshot in, same bytes out.</p>
+  </aside>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
-  <div class="drawer-head">
-    <h2 id="drawer-title">Protocol detail</h2>
-    <button type="button" id="drawer-close" aria-label="Close detail">Close</button>
-  </div>
-  <div id="drawer-body"></div>
-</aside>
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-backdrop" id="backdrop"></div>
+  <section class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <header class="drawer-head">
+      <div>
+        <p class="kicker" id="drawer-kicker"></p>
+        <h2 id="drawer-title"></h2>
+      </div>
+      <button id="close" type="button" aria-label="Close details">Close</button>
+    </header>
+    <dl class="facts" id="facts"></dl>
+    <h3>Farm plan</h3>
+    <ol class="steps" id="steps"></ol>
+    <p class="muted" id="note"></p>
+  </section>
+</div>
 
 <footer class="foot">
-  <p>Static dashboard, no framework and no network. Data comes from <code>data.js</code>, written by <code>main.ts</code> from the same board.</p>
+  <p>Static dashboard, no framework, no network. Data comes from <code>data.js</code> written beside this page.</p>
 </footer>
 
 <script src="data.js"></script>
