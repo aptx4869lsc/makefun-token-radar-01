@@ -54,7 +54,6 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS });
-writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2) + '\n');
+const dossier = buildDossier(join(here, 'dashboard'), { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS });
+writeFileSync(join(out, 'dossier.json'), dossier);

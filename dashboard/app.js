@@ -10,48 +10,86 @@
   var state = { q: '', category: 'all', selected: null };
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0 });
 
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
 
-  function render() {
-    var rows = DATA.board.filter(function (r) {
+  function categories() {
+    var seen = {};
+    DATA.rows.forEach(function (r) { seen[r.category] = true; });
+    return Object.keys(seen).sort();
+  }
+
+  function filtered() {
+    var q = state.q.toLowerCase();
+    return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && r.protocol.toLowerCase().indexOf(state.q) === -1) return false;
+      if (q && r.name.toLowerCase().indexOf(q) === -1) return false;
       return true;
     });
-    var cats = ['all'].concat(Array.from(new Set(DATA.board.map(function (r) { return r.category; }))));
+  }
+
+  function render() {
+    var rows = filtered();
     var html = '<h1>Token Radar</h1>';
-    html += '<p class="sub">Pre-token protocols ranked by implied value. Model: ' + esc(DATA.model) + '.</p>';
-    html += '<div class="controls"><input id="q" placeholder="Filter by protocol" value="' + esc(state.q) + '">';
-    html += '<select id="cat">' + cats.map(function (c) { return '<option value="' + esc(c) + '"' + (c === state.category ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></div>';
-    html += '<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>Implied value</th><th>7d</th><th>Activity</th></tr></thead><tbody>';
+    html += '<p class="sub">Pre-token protocols ranked by implied value from the snapshot. Live tokens are shown apart.</p>';
+    html += '<div class="panel">';
+    html += '<div class="filters">';
+    html += '<input id="q" type="search" placeholder="Filter by name" value="' + esc(state.q) + '">';
+    html += '<select id="cat">';
+    html += '<option value="all">All categories</option>';
+    categories().forEach(function (c) {
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+    });
+    html += '</select>';
+    html += '</div>';
+    if (DATA.live && DATA.live.length) {
+      html += '<p class="meta">Live tokens: ' + DATA.live.map(function (l) { return esc(l.name) + ' (' + usd.format(l.market_cap_usd) + ')'; }).join(', ') + '</p>';
+    }
+    html += '<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>Implied value</th><th>7d</th></tr></thead><tbody>';
     rows.forEach(function (r, i) {
-      var cls = r.growth_pct >= 0 ? 'pos' : 'neg';
-      html += '<tr class="row' + (state.selected === r.protocol ? ' selected' : '') + '" data-protocol="' + esc(r.protocol) + '"><td>' + (i + 1) + '</td><td><b>' + esc(r.protocol) + '</b></td><td><span class="badge">' + esc(r.category) + '</span></td><td>' + usd.format(r.implied_value_usd) + '</td><td class="' + cls + '">' + pct.format(r.growth_pct / 100) + '</td><td>' + r.activity.toFixed(2) + '</td></tr>';
+      var cls = r.growth_7d >= 0 ? 'pos' : 'neg';
+      var sign = r.growth_7d >= 0 ? '+' : '';
+      html += '<tr data-name="' + esc(r.name) + '"' + (state.selected === r.name ? ' aria-selected="true"' : '') + '>';
+      html += '<td>' + (i + 1) + '</td>';
+      html += '<td>' + esc(r.name) + '</td>';
+      html += '<td>' + esc(r.category) + '</td>';
+      html += '<td>' + usd.format(r.implied_value_usd) + '</td>';
+      html += '<td class="' + cls + '">' + sign + r.growth_7d.toFixed(1) + '%</td>';
+      html += '</tr>';
     });
-    if (!rows.length) html += '<tr><td colspan="6">No protocol matches this filter.</td></tr>';
     html += '</tbody></table>';
+    html += '</div>';
     app.innerHTML = html;
-    app.querySelectorAll('tr.row').forEach(function (tr) {
-      tr.addEventListener('click', function () { state.selected = tr.dataset.protocol; render(); renderDetail(); });
+    app.setAttribute('aria-busy', 'false');
+    document.getElementById('q').addEventListener('input', function (e) {
+      state.q = e.target.value; render();
     });
-    var q = document.getElementById('q');
-    if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
-    var cat = document.getElementById('cat');
-    if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
+    document.getElementById('cat').addEventListener('change', function (e) {
+      state.category = e.target.value; render();
+    });
+    Array.prototype.forEach.call(app.querySelectorAll('tbody tr'), function (tr) {
+      tr.addEventListener('click', function () {
+        state.selected = tr.getAttribute('data-name');
+        renderDetail();
+      });
+    });
+    renderDetail();
   }
 
   function renderDetail() {
     if (!state.selected) { detail.innerHTML = ''; return; }
-    var r = DATA.board.find(function (x) { return x.protocol === state.selected; });
+    var r = DATA.rows.filter(function (x) { return x.name === state.selected; })[0];
     if (!r) { detail.innerHTML = ''; return; }
-    detail.innerHTML = '<div class="card"><h2>' + esc(r.protocol) + '</h2>' +
-      '<div class="stat"><div><span>Implied value</span><b>' + usd.format(r.implied_value_usd) + '</b></div>' +
-      '<div><span>TVL</span><b>' + usd.format(r.tvl_usd) + '</b></div>' +
-      '<div><span>7d change</span><b>' + pct.format(r.growth_pct / 100) + '</b></div>' +
-      '<div><span>Activity</span><b>' + r.activity.toFixed(2) + '</b></div></div>' +
-      '<p class="plan">Farm plan: ' + esc(r.farm_plan) + '</p></div>';
+    var html = '<div class="panel">';
+    html += '<h2>' + esc(r.name) + '</h2>';
+    html += '<p class="meta">' + esc(r.category) + ' &middot; implied value ' + usd.format(r.implied_value_usd) + ' &middot; 7d ' + (r.growth_7d >= 0 ? '+' : '') + r.growth_7d.toFixed(1) + '%</p>';
+    html += '<p class="plan"><strong>Farm plan:</strong> ' + esc(r.farm_plan) + '</p>';
+    html += '</div>';
+    detail.innerHTML = html;
   }
 
   render();
