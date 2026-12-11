@@ -14,177 +14,191 @@
   var drawerClose = document.getElementById('drawer-close');
   var filterInput = document.getElementById('filter');
   var sortSelect = document.getElementById('sort');
-  var state = { selected: null, filter: '', sort: 'rank' };
+  var watchOnly = document.getElementById('watch-only');
+  var countLabel = document.getElementById('count');
+  var modelNote = document.getElementById('model-note');
 
-  var usd = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0
-  });
-
-  function money(n) {
-    return usd.format(n);
-  }
+  var rows = DATA.board.rows || [];
+  var watch = DATA.watchlist || [];
+  var model = DATA.model || {};
+  var state = { filter: '', sort: 'rank', watchOnly: false };
 
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
-  function slugOf(row) {
-    return esc(row.slug);
+  function fmtUSD(n) {
+    var v = Number(n) || 0;
+    if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
+    if (v >= 1e6) return '$' + (v / 1e6).toFixed(2) + 'M';
+    if (v >= 1e3) return '$' + (v / 1e3).toFixed(1) + 'K';
+    return '$' + v.toFixed(0);
   }
 
-  function matchesFilter(row) {
-    if (!state.filter) return true;
-    var q = state.filter.toLowerCase();
-    return (row.name || '').toLowerCase().indexOf(q) !== -1 ||
-      (row.slug || '').toLowerCase().indexOf(q) !== -1 ||
-      (row.category || '').toLowerCase().indexOf(q) !== -1;
+  function slugSet() {
+    var s = {};
+    for (var i = 0; i < watch.length; i++) s[watch[i]] = true;
+    return s;
   }
 
   function visibleRows() {
-    var rows = DATA.board.rows.filter(matchesFilter);
+    var ws = slugSet();
+    var f = state.filter.trim().toLowerCase();
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (state.watchOnly && !ws[r.slug]) continue;
+      if (f) {
+        var hay = (r.slug + ' ' + (r.name || '') + ' ' + (r.category || '')).toLowerCase();
+        if (hay.indexOf(f) < 0) continue;
+      }
+      out.push(r);
+    }
     var key = state.sort;
-    rows.sort(function (a, b) {
-      if (key === 'value') return b.implied_value_usd - a.implied_value_usd;
-      if (key === 'name') return String(a.name).localeCompare(String(b.name));
-      return a.rank - b.rank;
+    out.sort(function (a, b) {
+      if (key === 'value') return (b.implied_value_usd || 0) - (a.implied_value_usd || 0);
+      if (key === 'name') return String(a.name || '').localeCompare(String(b.name || ''));
+      return (a.rank || 0) - (b.rank || 0);
     });
-    return rows;
+    return out;
   }
 
-  function rowNode(row) {
+  function rowNode(r) {
+    var ws = slugSet();
+    var isWatch = !!ws[r.slug];
     var tr = document.createElement('tr');
-    tr.setAttribute('data-slug', row.slug);
-    tr.setAttribute('tabindex', '0');
-    tr.className = row.watchlist ? 'row watchlist' : 'row';
+    tr.className = 'row' + (isWatch ? ' row-watch' : '');
+    tr.dataset.slug = r.slug;
 
     var tdRank = document.createElement('td');
-    tdRank.className = 'rank';
-    tdRank.textContent = row.rank;
+    tdRank.className = 'cell-rank';
+    tdRank.textContent = r.rank;
     tr.appendChild(tdRank);
 
     var tdName = document.createElement('td');
-    tdName.className = 'name';
-    var strong = document.createElement('strong');
-    strong.textContent = row.name;
-    tdName.appendChild(strong);
-    if (row.watchlist) {
+    tdName.className = 'cell-name';
+    var nameWrap = document.createElement('div');
+    nameWrap.className = 'name-wrap';
+    var nm = document.createElement('span');
+    nm.className = 'name';
+    nm.textContent = r.name || r.slug;
+    nameWrap.appendChild(nm);
+    if (isWatch) {
       var tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = 'watchlist';
-      tdName.appendChild(tag);
+      tag.className = 'tag tag-watch';
+      tag.textContent = 'watch';
+      nameWrap.appendChild(tag);
     }
-    if (row.category) {
-      var cat = document.createElement('span');
-      cat.className = 'cat';
-      cat.textContent = row.category;
-      tdName.appendChild(cat);
-    }
+    var slug = document.createElement('span');
+    slug.className = 'slug';
+    slug.textContent = r.slug;
+    nameWrap.appendChild(slug);
+    tdName.appendChild(nameWrap);
     tr.appendChild(tdName);
 
-    var tdValue = document.createElement('td');
-    tdValue.className = 'value';
-    tdValue.textContent = money(row.implied_value_usd);
-    tr.appendChild(tdValue);
+    var tdCat = document.createElement('td');
+    tdCat.className = 'cell-cat';
+    tdCat.textContent = r.category || '—';
+    tr.appendChild(tdCat);
+
+    var tdVal = document.createElement('td');
+    tdVal.className = 'cell-val';
+    tdVal.textContent = fmtUSD(r.implied_value_usd);
+    tr.appendChild(tdVal);
 
     var tdSteps = document.createElement('td');
-    tdSteps.className = 'steps';
-    tdSteps.textContent = (row.farm_steps || []).length + ' steps';
+    tdSteps.className = 'cell-steps';
+    tdSteps.textContent = (r.farm_steps || []).length + ' steps';
     tr.appendChild(tdSteps);
 
-    tr.addEventListener('click', function () { openDrawer(row); });
-    tr.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDrawer(row); }
-    });
     return tr;
   }
 
   function render() {
     if (!app) return;
     app.innerHTML = '';
-    var rows = visibleRows();
-    var head = document.createElement('thead');
-    var headTr = document.createElement('tr');
-    [['Rank', 'rank'], ['Protocol', 'name'], ['Implied value', 'value'], ['Farm plan', 'steps']].forEach(function (c) {
-      var th = document.createElement('th');
-      th.textContent = c[0];
-      headTr.appendChild(th);
-    });
-    head.appendChild(headTr);
-    app.appendChild(head);
-
-    var body = document.createElement('tbody');
-    rows.forEach(function (row) { body.appendChild(rowNode(row)); });
-    app.appendChild(body);
-
-    var foot = document.getElementById('count');
-    if (foot) foot.textContent = rows.length + ' of ' + DATA.board.rows.length + ' protocols';
+    var vis = visibleRows();
+    if (countLabel) countLabel.textContent = vis.length + ' of ' + rows.length + ' protocols';
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < vis.length; i++) frag.appendChild(rowNode(vis[i]));
+    app.appendChild(frag);
   }
 
-  function stepList(steps) {
-    var ol = document.createElement('ol');
-    (steps || []).forEach(function (s) {
-      var li = document.createElement('li');
-      li.textContent = s;
-      ol.appendChild(li);
-    });
-    return ol;
-  }
-
-  function openDrawer(row) {
-    state.selected = row.slug;
-    if (!drawer) return;
-    if (drawerTitle) drawerTitle.textContent = row.name;
-    if (drawerBody) drawerBody.innerHTML = '';
-    if (drawerBody) {
-      var meta = document.createElement('p');
-      meta.className = 'meta';
-      meta.textContent = 'rank ' + row.rank + ' · implied value ' + money(row.implied_value_usd) +
-        (row.watchlist ? ' · watchlist' : '');
-      drawerBody.appendChild(meta);
-      drawerBody.appendChild(stepList(row.farm_steps));
+  function openDrawer(r) {
+    if (!drawer || !drawerBody) return;
+    if (drawerTitle) drawerTitle.textContent = r.name || r.slug;
+    var html = '';
+    html += '<div class="kv"><span class="k">Slug</span><span class="v">' + esc(r.slug) + '</span></div>';
+    html += '<div class="kv"><span class="k">Category</span><span class="v">' + esc(r.category || '—') + '</span></div>';
+    html += '<div class="kv"><span class="k">Implied value</span><span class="v">' + esc(fmtUSD(r.implied_value_usd)) + '</span></div>';
+    html += '<div class="kv"><span class="k">Rank</span><span class="v">#' + esc(r.rank) + '</span></div>';
+    var steps = r.farm_steps || [];
+    html += '<h3 class="steps-title">Farm plan (' + steps.length + ')</h3>';
+    html += '<ol class="steps">';
+    for (var i = 0; i < steps.length; i++) {
+      html += '<li>' + esc(steps[i]) + '</li>';
     }
+    html += '</ol>';
+    drawerBody.innerHTML = html;
     drawer.hidden = false;
-    drawer.setAttribute('aria-hidden', 'false');
-    Array.prototype.forEach.call(document.querySelectorAll('.row.selected'), function (n) {
-      n.classList.remove('selected');
-    });
-    var node = document.querySelector('.row[data-slug="' + CSS.escape(row.slug) + '"]');
-    if (node) node.classList.add('selected');
+    drawer.classList.add('open');
   }
 
   function closeDrawer() {
-    state.selected = null;
     if (!drawer) return;
+    drawer.classList.remove('open');
     drawer.hidden = true;
-    drawer.setAttribute('aria-hidden', 'true');
-    Array.prototype.forEach.call(document.querySelectorAll('.row.selected'), function (n) {
-      n.classList.remove('selected');
-    });
+  }
+
+  function onBoardClick(e) {
+    var tr = e.target.closest ? e.target.closest('tr.row') : null;
+    if (!tr || !app.contains(tr)) return;
+    var slug = tr.dataset.slug;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].slug === slug) { openDrawer(rows[i]); return; }
+    }
+  }
+
+  function onFilter() {
+    if (filterInput) state.filter = filterInput.value;
+    render();
+  }
+
+  function onSort() {
+    if (sortSelect) state.sort = sortSelect.value;
+    render();
+  }
+
+  function onWatch() {
+    if (watchOnly) state.watchOnly = watchOnly.checked;
+    render();
   }
 
   function bind() {
-    if (filterInput) {
-      filterInput.addEventListener('input', function () {
-        state.filter = filterInput.value || '';
-        render();
-      });
-    }
-    if (sortSelect) {
-      sortSelect.addEventListener('change', function () {
-        state.sort = sortSelect.value || 'rank';
-        render();
-      });
-    }
+    if (filterInput) filterInput.addEventListener('input', onFilter);
+    if (sortSelect) sortSelect.addEventListener('change', onSort);
+    if (watchOnly) watchOnly.addEventListener('change', onWatch);
     if (drawerClose) drawerClose.addEventListener('click', closeDrawer);
+    if (app) app.addEventListener('click', onBoardClick);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeDrawer();
     });
   }
 
+  function renderModel() {
+    if (!modelNote) return;
+    var bits = [];
+    if (model.name) bits.push(model.name);
+    if (model.blurb) bits.push(model.blurb);
+    modelNote.textContent = bits.join(' — ');
+  }
+
+  renderModel();
   bind();
   render();
 })();
