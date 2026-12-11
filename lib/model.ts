@@ -10,35 +10,36 @@
 
 export interface Snapshot {
   watchlist: string[];
-  protocols: Protocol[];
+  protocols: Record<string, Protocol>;
 }
 
 export interface Protocol {
-  name: string;
-  category: string;
-  tvl_usd: number;
-  change_7d: number;
-  activity: number;
-  token?: {
-    market_cap_usd?: number;
-    coingecko_id?: string;
-    symbol?: string;
-  };
+  tvl_usd?: number;
+  change_7d?: number;
+  activity?: number;
+  market_cap_usd?: number;
+  coingecko_id?: string;
+  symbol?: string;
+  category?: string;
+  description?: string;
 }
 
 export interface BoardRow {
-  name: string;
+  protocol: string;
   category: string;
-  tvl_usd: number;
   implied_value_usd: number;
   score: number;
-  state: 'pre-token' | 'live';
+  tvl_usd: number;
+  growth_pct: number;
+  activity: number;
+  pre_token: boolean;
   farm_plan: string;
 }
 
 export interface Radar {
-  rows: BoardRow[];
-  live: Array<{ name: string; market_cap_usd: number }>;
+  board: BoardRow[];
+  watchlist: string[];
+  live: Array<{ protocol: string; market_cap_usd: number }>;
   model: string;
 }
 
@@ -46,73 +47,78 @@ const BASE_MULTIPLE = 3;
 const TVL_MULTIPLIER_WEIGHT = 0.4;
 
 function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v));
+  return Math.max(lo, Math.min(hi, v));
 }
 
-function hasToken(p: Protocol): boolean {
-  const t = p.token;
-  return !!t && (t.market_cap_usd !== undefined || t.coingecko_id !== undefined || t.symbol !== undefined);
+function isPreToken(p: Protocol): boolean {
+  return !p.market_cap_usd && !p.coingecko_id && !p.symbol;
 }
 
-function impliedValue(p: Protocol): number {
-  const base = p.tvl_usd * BASE_MULTIPLE;
-  const growth = clamp(p.change_7d, -60, 120);
-  const activity = clamp(p.activity, 0, 2);
-  return base * (1 + growth / 100) * (1 + TVL_MULTIPLIER_WEIGHT * activity);
-}
-
-function farmPlan(p: Protocol, score: number): string {
-  if (p.change_7d >= 20) return 'watch: momentum is hot, wait for a pullback before farming';
-  if (p.change_7d <= -20) return 'accumulate: the dump is the entry, farm the dip';
-  if (score > 0) return 'steady: lock the position and compound the yield';
-  return 'skip: no edge in this one';
+function farmPlan(p: Protocol, implied: number): string {
+  const growth = p.change_7d ?? 0;
+  if (growth > 20) return `Lock liquidity now; implied value ${implied.toLocaleString('en-US')} USD already prices the run.`;
+  if ((p.tvl_usd ?? 0) > 50_000_000) return `Stake the gauge, farm emissions before the token reprices TVL.`;
+  return `Deposit small, watch the 7d change, add on the first red week.`;
 }
 
 export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
-  if (!Array.isArray(data.protocols)) throw new Error('snapshot: protocols must be an array');
-  return data;
+  const data = JSON.parse(raw) as Partial<Snapshot>;
+  const protocols = data.protocols ?? {};
+  const watchlist = data.watchlist ?? Object.keys(protocols);
+  return { watchlist, protocols };
 }
 
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
   const rows: BoardRow[] = [];
-  const live: Radar['live'] = [];
-  for (const p of snapshot.protocols) {
-    if (hasToken(p)) {
-      live.push({ name: p.name, market_cap_usd: p.token!.market_cap_usd ?? 0 });
-      continue;
+  const live: Array<{ protocol: string; market_cap_usd: number }> = [];
+
+  for (const name of snapshot.watchlist) {
+    const p = snapshot.protocols[name];
+    if (!p) continue;
+    const pre = isPreToken(p);
+    const tvl = p.tvl_usd ?? 0;
+    const growth = clamp(p.change_7d ?? 0, -60, 120);
+    const activity = clamp(p.activity ?? 1, 0.1, 5);
+    const base = tvl * BASE_MULTIPLE;
+    const score = base * (1 + growth / 100) * TVL_MULTIPLIER_WEIGHT * activity;
+    const implied = pre ? Math.round(score) : (p.market_cap_usd ?? 0);
+
+    if (pre) {
+      rows.push({
+        protocol: name,
+        category: p.category ?? 'other',
+        implied_value_usd: implied,
+        score: Math.round(score * 100) / 100,
+        tvl_usd: tvl,
+        growth_pct: growth,
+        activity,
+        pre_token: true,
+        farm_plan: farmPlan(p, implied),
+      });
+    } else {
+      live.push({ protocol: name, market_cap_usd: p.market_cap_usd ?? 0 });
     }
-    const score = impliedValue(p);
-    rows.push({
-      name: p.name,
-      category: p.category,
-      tvl_usd: p.tvl_usd,
-      implied_value_usd: Math.round(score),
-      score: Math.round(score * 100) / 100,
-      state: 'pre-token',
-      farm_plan: farmPlan(p, score),
-    });
   }
-  rows.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+
+  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.protocol.localeCompare(b.protocol));
+  live.sort((a, b) => b.market_cap_usd - a.market_cap_usd || a.protocol.localeCompare(b.protocol));
+
   return {
     board: rows,
-    radar: { rows, live, model: 'tvl x 3 x growth x activity' },
+    radar: { board: rows, watchlist: snapshot.watchlist, live, model: 'tvl x 3 x growth x activity' },
   };
+}
+
+export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (board.length === 0) return 'empty board';
+  for (const row of board) {
+    if (!Number.isFinite(row.implied_value_usd) || row.implied_value_usd < 0) return `bad implied value for ${row.protocol}`;
+    if (!row.farm_plan || row.farm_plan.length < 20) return `thin farm plan for ${row.protocol}`;
+  }
+  if (board.length > snapshot.watchlist.length) return 'more rows than watchlist';
+  return null;
 }
 
 export function dataScript(radar: Radar): string {
   return `window.RADAR = ${JSON.stringify(radar)};\n`;
-}
-
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length === 0) return 'the board is empty';
-  const names = new Set(snapshot.protocols.map((p) => p.name));
-  for (const row of board) {
-    if (!names.has(row.name)) return `row ${row.name} is not in the snapshot`;
-    if (!Number.isFinite(row.score) || row.score < 0) return `row ${row.name} has a bad score`;
-  }
-  for (let i = 1; i < board.length; i++) {
-    if (board[i].score > board[i - 1].score) return 'the board is not sorted by score';
-  }
-  return null;
 }

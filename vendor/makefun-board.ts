@@ -10,25 +10,46 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  version: 1;
-  screenshots: string[];
-  text: string;
+  schema: 'makefun/dossier/v1';
+  dashboard: { files: string[] };
+  screenshots: Array<{ name: string; bytes: number }>;
+  text_bytes: number;
 }
 
-function readText(dir: string, name: string): string {
-  try {
-    return readFileSync(join(dir, name), 'utf8');
-  } catch {
-    return '';
+function walk(dir: string, out: string[] = []): string[] {
+  const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+  const { join } = require('node:path') as typeof import('node:path');
+  if (!exists(dir)) return out;
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, out);
+    else out.push(full);
   }
+  return out;
 }
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+function exists(p: string): boolean {
+  try { statSync(p); return true; } catch { return false; }
+}
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const shots: string[] = [];
-  const text = readText(dir, 'index.html') + '\n' + readText(dir, 'app.js');
-  const dossier: Dossier = { version: 1, screenshots: shots, text };
-  return JSON.stringify(dossier);
+function readBytes(p: string): number {
+  const { statSync } = require('node:fs') as typeof import('node:fs');
+  return statSync(p).size;
+}
+
+export function buildDossier(dir: string, caps: DossierCaps): Dossier {
+  const files = walk(dir);
+  const dashboardFiles = files.filter((f) => !f.includes('screenshots')).map((f) => f.replace(dir + '/', ''));
+  const screenshots = files
+    .filter((f) => f.includes('screenshots'))
+    .slice(0, caps.screenshot_caps.max)
+    .map((f) => ({ name: f.split('/').pop()!, bytes: readBytes(f) }));
+  const textBytes = files.reduce((sum, f) => sum + readBytes(f), 0);
+  return {
+    schema: 'makefun/dossier/v1',
+    dashboard: { files: dashboardFiles },
+    screenshots,
+    text_bytes: Math.min(textBytes, caps.text_max_bytes),
+  };
 }
