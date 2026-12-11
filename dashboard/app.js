@@ -15,20 +15,26 @@
   var radar = DATA.radar || {};
   var model = DATA.model || {};
 
-  // ---- helpers -----------------------------------------------------------
+  // ---- helpers ----------------------------------------------------------
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
     if (attrs) {
-      Object.keys(attrs).forEach(function (k) {
+      for (var k in attrs) {
         if (k === 'class') node.className = attrs[k];
         else if (k === 'text') node.textContent = attrs[k];
         else if (k.slice(0, 2) === 'on' && typeof attrs[k] === 'function') {
           node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
         } else if (attrs[k] != null) node.setAttribute(k, attrs[k]);
+      }
+    }
+    if (children) {
+      if (!Array.isArray(children)) children = [children];
+      children.forEach(function (c) {
+        if (c == null) return;
+        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
       });
     }
-    (children || []).forEach(function (c) { node.appendChild(c); });
     return node;
   }
 
@@ -36,36 +42,43 @@
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
     if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-    return '$' + n;
+    return '$' + n.toFixed(0);
   }
 
-  function slugOf(s) {
-    return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
 
-  // ---- state -------------------------------------------------------------
+  // ---- state ------------------------------------------------------------
 
-  var state = {
-    filter: 'all',
-    query: '',
-    sort: 'rank',
-    open: null
-  };
+  var state = { filter: 'all', query: '', open: null };
 
-  // ---- board rendering ---------------------------------------------------
+  var filters = ['all', 'watchlist', 'defi', 'game', 'infra', 'other'];
+
+  function categoryOf(row) {
+    var c = (row.category || '').toLowerCase();
+    if (c.indexOf('defi') >= 0) return 'defi';
+    if (c.indexOf('game') >= 0 || c.indexOf('gaming') >= 0) return 'game';
+    if (c.indexOf('infra') >= 0 || c.indexOf('tool') >= 0) return 'infra';
+    return 'other';
+  }
 
   function visibleRows() {
     var q = state.query.trim().toLowerCase();
-    var out = rows.filter(function (r) {
+    return rows.filter(function (r) {
       if (state.filter === 'watchlist' && !r.watchlist) return false;
-      if (state.filter === 'farmable' && !r.farmable) return false;
-      if (!q) return true;
-      return (r.name || '').toLowerCase().indexOf(q) >= 0 ||
-             (r.slug || '').toLowerCase().indexOf(q) >= 0 ||
-             (r.category || '').toLowerCase().indexOf(q) >= 0;
+      if (state.filter !== 'all' && state.filter !== 'watchlist' && categoryOf(r) !== state.filter) return false;
+      if (q) {
+        var hay = (r.slug + ' ' + r.name + ' ' + (r.category || '')).toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
     });
-    return out;
   }
+
+  // ---- render: board ----------------------------------------------------
 
   function renderBoard() {
     app.innerHTML = '';
@@ -76,138 +89,162 @@
       return;
     }
 
-    var table = el('table', { class: 'board' });
-    var thead = el('thead');
+    var head = el('thead');
     var headRow = el('tr');
-    [['#', 60], ['Protocol', null], ['Category', null], ['TVL', null], ['Implied value', null], ['Farm', null]].forEach(function (c) {
-      headRow.appendChild(el('th', { text: c[0] }));
+    [['Rank', 8], ['Protocol', null], ['Category', null], ['TVL', null], ['Implied value', null], ['Farm plan', null]].forEach(function (c) {
+      headRow.appendChild(el('th', { text: c[0], style: c[1] ? 'width:' + c[1] + '%' : null }));
     });
-    thead.appendChild(headRow);
-    table.appendChild(thead);
+    head.appendChild(headRow);
 
-    var tbody = el('tbody');
+    var body = el('tbody');
     list.forEach(function (r) {
       var tr = el('tr', {
-        class: r.watchlist ? 'row watch' : 'row',
-        onclick: function () { toggleDrawer(r.slug); }
+        class: r.watchlist ? 'watch' : '',
+        onclick: function () { openDrawer(r); }
       });
       tr.appendChild(el('td', { class: 'rank', text: String(r.rank) }));
       tr.appendChild(el('td', { class: 'name' }, [
-        el('span', { class: 'pname', text: r.name || r.slug }),
+        el('span', { class: 'slug', text: r.slug }),
         r.watchlist ? el('span', { class: 'tag', text: 'watch' }) : null
-      ].filter(Boolean)));
+      ]));
       tr.appendChild(el('td', { class: 'cat', text: r.category || '—' }));
       tr.appendChild(el('td', { class: 'tvl', text: money(r.tvl_usd || 0) }));
-      tr.appendChild(el('td', { class: 'value', text: money(r.implied_value_usd || 0) }));
-      tr.appendChild(el('td', { class: 'farm', text: (r.farm_steps || []).length + ' steps' }));
-      tbody.appendChild(tr);
+      tr.appendChild(el('td', { class: 'value', text: money(r.implied_value_usd) }));
+      tr.appendChild(el('td', { class: 'steps-count', text: (r.farm_steps || []).length + ' steps' }));
+      body.appendChild(tr);
     });
-    table.appendChild(tbody);
+
+    var table = el('table', {}, [head, body]);
     app.appendChild(table);
   }
 
-  // ---- drawer ------------------------------------------------------------
+  // ---- render: drawer ---------------------------------------------------
 
-  function toggleDrawer(slug) {
-    state.open = state.open === slug ? null : slug;
-    renderDrawer();
-  }
+  var drawer = document.getElementById('drawer');
+  var backdrop = document.getElementById('backdrop');
 
-  function renderDrawer() {
-    var existing = document.getElementById('drawer');
-    if (existing) existing.remove();
-    if (state.open == null) return;
+  function openDrawer(r) {
+    state.open = r.slug;
+    if (drawer) {
+      drawer.innerHTML = '';
+      drawer.appendChild(el('h2', {}, [el('span', { class: 'd-name', text: r.name }), el('span', { class: 'd-slug', text: r.slug })]));
+      var meta = el('div', { class: 'd-meta' });
+      meta.appendChild(el('span', { class: 'chip', text: 'rank ' + r.rank }));
+      meta.appendChild(el('span', { class: 'chip', text: money(r.implied_value_usd) }));
+      meta.appendChild(el('span', { class: 'chip', text: money(r.tvl_usd || 0) + ' TVL' }));
+      if (r.watchlist) meta.appendChild(el('span', { class: 'chip watch', text: 'watchlist' }));
+      drawer.appendChild(meta);
 
-    var r = rows.filter(function (x) { return x.slug === state.open; })[0];
-    if (!r) return;
-
-    var drawer = el('aside', { id: 'drawer', class: 'drawer open' });
-    var close = el('button', { class: 'close', text: '×', onclick: function () { state.open = null; renderDrawer(); } });
-
-    drawer.appendChild(el('header', {}, [
-      el('h2', { text: r.name || r.slug }),
-      el('p', { class: 'sub', text: r.slug + ' · ' + (r.category || 'uncategorized') }),
-      close
-    ]));
-
-    drawer.appendChild(el('div', { class: 'metrics' }, [
-      metric('Implied value', money(r.implied_value_usd || 0)),
-      metric('TVL', money(r.tvl_usd || 0)),
-      metric('Rank', '#' + r.rank),
-      metric('Farm steps', String((r.farm_steps || []).length))
-    ]));
-
-    var steps = r.farm_steps || [];
-    if (steps.length) {
+      var steps = el('ol', { class: 'farm' });
+      (r.farm_steps || []).forEach(function (s) {
+        steps.appendChild(el('li', { text: s }));
+      });
       drawer.appendChild(el('h3', { text: 'Farm plan' }));
-      var ol = el('ol', { class: 'steps' });
-      steps.forEach(function (s) {
-        ol.appendChild(el('li', { text: s }));
-      });
-      drawer.appendChild(ol);
+      drawer.appendChild(steps);
+
+      drawer.appendChild(el('p', { class: 'disclaimer', text: model.disclaimer || 'Implied value is the board\'s own claim, not a prediction of issuance.' }));
+      drawer.classList.add('open');
+      if (backdrop) backdrop.classList.add('open');
     }
-
-    document.body.appendChild(drawer);
   }
 
-  function metric(label, value) {
-    return el('div', { class: 'metric' }, [
-      el('span', { class: 'mlabel', text: label }),
-      el('span', { class: 'mvalue', text: value })
-    ]);
+  function closeDrawer() {
+    state.open = null;
+    if (drawer) drawer.classList.remove('open');
+    if (backdrop) backdrop.classList.remove('open');
   }
 
-  // ---- controls ---------------------------------------------------------
-
-  function renderControls() {
-    var bar = document.getElementById('controls');
-    if (!bar) return;
-    bar.innerHTML = '';
-
-    var filters = [
-      ['all', 'All protocols'],
-      ['watchlist', 'Watchlist only'],
-      ['farmable', 'Farmable']
-    ];
-    filters.forEach(function (f) {
-      var b = el('button', {
-        class: state.filter === f[0] ? 'chip on' : 'chip',
-        text: f[1],
-        onclick: function () { state.filter = f[0]; renderControls(); renderBoard(); }
-      });
-      bar.appendChild(b);
-    });
-
-    var search = el('input', {
-      class: 'search',
-      type: 'search',
-      placeholder: 'Search name or slug…',
-      value: state.query,
-      oninput: function (e) { state.query = e.target.value; renderBoard(); }
-    });
-    bar.appendChild(search);
-  }
-
-  // ---- model note --------------------------------------------------------
+  // ---- render: model card -----------------------------------------------
 
   function renderModel() {
-    var note = document.getElementById('model-note');
-    if (!note) return;
-    note.innerHTML = '';
-    var lines = [];
-    if (model.description) lines.push(model.description);
-    if (model.formula) lines.push('Formula: ' + model.formula);
-    if (model.caveat) lines.push(model.caveat);
-    if (!lines.length) lines.push('Implied value is the entry\'s own claim from the sealed snapshot; it is not a make.fun claim.');
-    lines.forEach(function (l) {
-      note.appendChild(el('p', { text: l }));
+    var host = document.getElementById('model-card');
+    if (!host) return;
+    host.innerHTML = '';
+    if (model.name) host.appendChild(el('h2', { text: model.name }));
+    if (model.summary) host.appendChild(el('p', { class: 'model-summary', text: model.summary }));
+    if (model.formula) {
+      host.appendChild(el('pre', { class: 'formula', text: model.formula }));
+    }
+    if (model.caps) {
+      var caps = el('ul', { class: 'caps' });
+      Object.keys(model.caps).forEach(function (k) {
+        caps.appendChild(el('li', {}, [el('strong', { text: k }), ' — ', String(model.caps[k])]));
+      });
+      host.appendChild(caps);
+    }
+  }
+
+  // ---- render: radar summary --------------------------------------------
+
+  function renderRadar() {
+    var host = document.getElementById('radar-summary');
+    if (!host) return;
+    host.innerHTML = '';
+    var items = [
+      ['Protocols scored', rows.length],
+      ['Watchlist', rows.filter(function (r) { return r.watchlist; }).length],
+      ['Total implied value', money(rows.reduce(function (a, r) { return a + (r.implied_value_usd || 0); }, 0))],
+      ['Median implied value', money(median(rows.map(function (r) { return r.implied_value_usd; })))]
+    ];
+    items.forEach(function (it) {
+      host.appendChild(el('div', { class: 'stat' }, [
+        el('span', { class: 'stat-label', text: it[0] }),
+        el('span', { class: 'stat-value', text: String(it[1]) })
+      ]));
     });
   }
 
-  // ---- boot -------------------------------------------------------------
+  function median(arr) {
+    if (!arr.length) return 0;
+    var s = arr.slice().sort(function (a, b) { return a - b; });
+    var m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+  }
 
-  renderControls();
-  renderModel();
-  renderBoard();
-  renderDrawer();
+  // ---- wire up controls --------------------------------------------------
+
+  function wireControls() {
+    var bar = document.getElementById('filters');
+    if (bar) {
+      bar.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-filter]');
+        if (!btn) return;
+        state.filter = btn.getAttribute('data-filter');
+        Array.prototype.forEach.call(bar.querySelectorAll('[data-filter]'), function (b) {
+          b.classList.toggle('active', b === btn);
+        });
+        renderBoard();
+      });
+    }
+
+    var search = document.getElementById('search');
+    if (search) {
+      search.addEventListener('input', function () {
+        state.query = search.value;
+        renderBoard();
+      });
+    }
+
+    var closeBtn = document.getElementById('drawer-close');
+    if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+    if (backdrop) backdrop.addEventListener('click', closeDrawer);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.open) closeDrawer();
+    });
+  }
+
+  // ---- boot --------------------------------------------------------------
+
+  function boot() {
+    wireControls();
+    renderModel();
+    renderRadar();
+    renderBoard();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
 })();
