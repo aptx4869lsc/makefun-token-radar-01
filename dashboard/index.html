@@ -11,59 +11,47 @@
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
+    <span class="mark" aria-hidden="true">◎</span>
     <div>
       <h1>Token launch radar</h1>
       <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="field">
-      <span>Filter</span>
-      <select id="filter">
-        <option value="all">All protocols</option>
-        <option value="watchlist">Watchlist only</option>
-        <option value="defi">DeFi</option>
-        <option value="lending">Lending</option>
-        <option value="dex">DEX</option>
-        <option value="bridge">Bridge</option>
-        <option value="other">Other</option>
-      </select>
+    <label class="search">
+      <span class="visually-hidden">Filter protocols</span>
+      <input id="filter" type="search" placeholder="Filter by name or slug" autocomplete="off">
     </label>
-    <label class="field">
-      <span>Search</span>
-      <input id="search" type="search" placeholder="Name or slug" autocomplete="off">
-    </label>
-    <button id="expand" type="button" aria-pressed="false">Show farm plans</button>
+    <select id="category" aria-label="Filter by category">
+      <option value="">All categories</option>
+    </select>
+    <button id="sort-toggle" type="button" aria-pressed="false">Value ↓</button>
   </div>
 </header>
 
-<section class="summary" aria-label="Board summary">
-  <div class="stat"><span id="stat-total">—</span><small>Protocols</small></div>
-  <div class="stat"><span id="stat-watch">—</span><small>On watchlist</small></div>
-  <div class="stat"><span id="stat-value">—</span><small>Implied value ranked</small></div>
-  <div class="stat"><span id="stat-tvl">—</span><small>TVL tracked</small></div>
+<section class="stats" id="stats" aria-live="polite">
+  <div class="stat"><span class="stat-num" id="stat-count">—</span><span class="stat-label">protocols</span></div>
+  <div class="stat"><span class="stat-num" id="stat-value">—</span><span class="stat-label">total implied value</span></div>
+  <div class="stat"><span class="stat-num" id="stat-watch">—</span><span class="stat-label">on watchlist</span></div>
+  <div class="stat"><span class="stat-num" id="stat-median">—</span><span class="stat-label">median value</span></div>
 </section>
 
 <main id="board" class="board">
-  <p class="empty" hidden>No protocol matches that filter.</p>
+  <p class="empty" id="empty" hidden>No protocol matches that filter.</p>
   <ol class="rows" id="rows"></ol>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-live="polite">
+<aside class="drawer" id="drawer" hidden aria-hidden="true" aria-labelledby="drawer-title">
   <div class="drawer-head">
     <h2 id="drawer-title">Protocol</h2>
-    <button id="drawer-close" type="button" aria-label="Close details">Close</button>
+    <button id="drawer-close" type="button" aria-label="Close protocol detail">×</button>
   </div>
-  <dl class="facts" id="drawer-facts"></dl>
-  <h3>Farm plan</h3>
-  <ol class="steps" id="drawer-steps"></ol>
-  <p class="note" id="drawer-note"></p>
+  <div class="drawer-body" id="drawer-body"></div>
 </aside>
 
 <footer class="foot">
-  <p>The board is the entry's own claim about implied value; it does not predict whether or when a token is issued.</p>
-  <p>Data: <code>data.js</code> — same file in, same DOM out.</p>
+  <p>Implied value is this board's own claim from the sealed snapshot — not a prediction of whether or when a token is issued.</p>
+  <p class="model-note" id="model-note">Model: tvl × age multiplier × category weight, watchlist boost, strictly ranked.</p>
 </footer>
 
 <script src="data.js"></script>
