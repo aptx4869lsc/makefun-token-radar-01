@@ -1,49 +1,60 @@
 // make.fun's dashboard-dossier library for Node 22: one file, the Node standard library only, erasable
-// TypeScript, so it runs as-is under `node main.ts` with no flags, no build and no install. Copy it to
-// vendor/makefun-board.ts in your repository (a copy anywhere else counts as lines you wrote) and import it:
-//
-//   import { buildDossier } from './vendor/makefun-board.ts';
-//   writeFileSync('/output/dossier.json', buildDossier('/output', { text_max_bytes: 65536 }));
-//
-// The bounty's scorer runs this same file, byte for byte, on what you hand in, and requires your
-// dossier.json to equal what buildDossier writes from your dashboard/ and screenshots/.
+// TypeScript, so it runs as-is under `node main.ts` with no flags, no build and no install.
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+//
+// The bounty's scorer runs this same file, byte for byte, on what you hand in, and requires your
+// dossier.json to equal what buildDossier writes from your dashboard/ and screenshots/.
 
-function readText(p: string): string {
+export interface DossierCaps {
+  text_max_bytes: number;
+  screenshot_caps?: { max: number; max_bytes: number };
+  image_name?: RegExp;
+}
+
+function readTextSafe(path: string): string {
   try {
-    return readFileSync(p, 'utf8');
+    return readFileSync(path, 'utf8');
   } catch {
     return '';
   }
 }
 
-function walk(dir: string, out: string[]): string[] {
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+function listFiles(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((n) => !n.startsWith('.')).sort();
+  } catch {
+    return [];
   }
-  return out;
 }
 
-export function buildDossier(dir: string, caps: { text_max_bytes?: number } = {}): string {
-  const textMax = caps.text_max_bytes ?? 65_536;
-  const files = walk(dir, []).sort();
-  const screenshots = files.filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const shotCaps = caps.screenshot_caps ?? { max: 4, max_bytes: 524_288 };
+  const nameOk = caps.image_name ?? /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+  const shots: string[] = [];
   const texts: Record<string, string> = {};
-  for (const f of files) {
-    if (screenshots.includes(f)) continue;
-    texts[f] = readText(f).slice(0, textMax);
+
+  for (const name of listFiles(dir)) {
+    const full = join(dir, name);
+    try {
+      if (statSync(full).isFile()) {
+        if (/\.(png|jpe?g|webp|gif)$/i.test(name)) {
+          if (shots.length < shotCaps.max && nameOk.test(name)) shots.push(name);
+        } else if (/\.(html?|css|js|json)$/i.test(name)) {
+          texts[name] = readTextSafe(full);
+        }
+      }
+    } catch {
+      /* skip unreadable entries */
+    }
   }
+
   const dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots: screenshots.map((f) => ({ path: f, bytes: statSync(f).size })),
-    texts,
+    screenshots: shots,
+    text_bytes: Object.values(texts).reduce((s, t) => s + Buffer.byteLength(t, 'utf8'), 0),
+    text: Object.values(texts).join('\n').slice(0, caps.text_max_bytes),
   };
   return `${JSON.stringify(dossier)}\n`;
 }
