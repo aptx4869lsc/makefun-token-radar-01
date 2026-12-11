@@ -10,39 +10,69 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  kind: 'makefun/dossier/v1';
-  dashboard: { files: string[]; text_bytes: number };
+  schema: 'makefun/dossier/v1';
+  text: string;
   screenshots: { name: string; bytes: number }[];
 }
 
-function walk(dir: string, out: string[] = []): string[] {
-  const { readdirSync, statSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+function readText(path: string): string {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return '';
   }
-  return out;
 }
 
-function bytes(p: string): number {
-  const { statSync } = await import('node:fs');
-  return statSync(p).size;
+function listFiles(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((n) => !n.startsWith('.'));
+  } catch {
+    return [];
+  }
 }
 
-export async function buildDossier(dir: string, caps: DossierCaps): Promise<Dossier> {
-  const files = walk(dir).sort();
-  let text = '';
-  for (const f of files) {
-    if (text.length >= caps.text_max_bytes) break;
-    const { readFileSync } = await import('node:fs');
-    text += readFileSync(f, 'utf8');
+function statOf(path: string): number {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
   }
-  return {
-    kind: 'makefun/dossier/v1',
-    dashboard: { files: files.map((f) => f.replace(dir, '')), text_bytes: Buffer.byteLength(text) },
-    screenshots: [],
-  };
 }
+
+export function buildDossier(dir: string, caps: DossierCaps): Dossier {
+  const parts: string[] = [];
+  const screenshots: { name: string; bytes: number }[] = [];
+
+  const indexHtml = readText(`${dir}/index.html`);
+  if (indexHtml) parts.push(`--- index.html ---\n${indexHtml}`);
+
+  const appCss = readText(`${dir}/app.css`);
+  if (appCss) parts.push(`--- app.css ---\n${appCss}`);
+
+  const appJs = readText(`${dir}/app.js`);
+  if (appJs) parts.push(`--- app.js ---\n${appJs}`);
+
+  const dataJs = readText(`${dir}/data.js`);
+  if (dataJs) parts.push(`--- data.js ---\n${dataJs.slice(0, caps.text_max_bytes)}`);
+
+  const dashDir = `${dir}/dashboard`;
+  for (const name of listFiles(dashDir)) {
+    const src = `${dashDir}/${name}`;
+    const bytes = statOf(src);
+    if (bytes > 0) screenshots.push({ name, bytes });
+  }
+
+  const shotDir = `${dir}/screenshots`;
+  for (const name of listFiles(shotDir)) {
+    const src = `${shotDir}/${name}`;
+    const bytes = statOf(src);
+    if (bytes > 0 && (!caps.screenshot_caps || screenshots.length < caps.screenshot_caps.max)) {
+      screenshots.push({ name, bytes });
+    }
+  }
+
+  const text = parts.join('\n\n').slice(0, caps.text_max_bytes);
+  return { schema: 'makefun/dossier/v1', text, screenshots };
+}
+
+import { readFileSync, readdirSync, statSync } from 'node:fs';

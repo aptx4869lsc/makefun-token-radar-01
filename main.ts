@@ -1,7 +1,8 @@
 // token-radar-01: read the sealed snapshot, score every pre-token protocol, write the board.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 function canonicalRows(snapshot: any): any[] {
@@ -51,95 +52,36 @@ function canonicalRows(snapshot: any): any[] {
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
+const TEXT_MAX_BYTES = 65_536;
+const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
+const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+
 function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
-  const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
-  return eq === undefined ? fallback : eq.slice(name.length + 3);
+  const withEquals = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
 }
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
-const protos: any[] = Array.isArray(snapshot?.protocols) ? snapshot.protocols : [];
-const floor = Number(snapshot?.floor_usd || 50_000_000) || 50_000_000;
-
-function num(v: any, d = 0): number {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : d;
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+const { board, radar } = buildRadar(snapshot);
+const issue = boardIssue(board, snapshot);
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+  process.exit(1);
 }
-function usd(v: any): number {
-  const n = num(v);
-  if (!n) return 0;
-  if (n >= 1e9) return n / 1e9;
-  if (n >= 1e6) return n / 1e6;
-  if (n >= 1e3) return n / 1e3;
-  return n;
-}
-function slugOf(p: any): string {
-  return String(p?.slug || p?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-}
-function hasToken(p: any): boolean {
-  const s = JSON.stringify(p?.token || {});
-  return /"(mint|supply|circulating|holders|airdrop|launch)"/i.test(s);
-}
-
-const seen = new Set<string>();
-const rows: any[] = [];
-for (const p of protos) {
-  const slug = slugOf(p);
-  if (!slug || seen.has(slug)) continue;
-  seen.add(slug);
-  if (hasToken(p)) continue;
-  const tvl = usd(p?.tvl_usd ?? p?.tvl);
-  const mcap = usd(p?.mcap_usd ?? p?.fdv ?? p?.market_cap);
-  const ch = num(p?.change_24h, 0);
-  const vol = usd(p?.volume_24h_usd ?? p?.volume);
-  const age = num(p?.age_days, 0);
-  const score = Math.round(
-    (tvl * 3 + mcap * 2 + Math.abs(vol) * 0.5 + Math.max(0, age) * 0.1 + Math.abs(ch) * 0.2) * 100
-  ) / 100;
-  rows.push({
-    slug,
-    name: String(p?.name || slug),
-    category: String(p?.category || 'other'),
-    tvl_usd: tvl,
-    mcap_usd: mcap,
-    volume_24h_usd: vol,
-    change_24h: ch,
-    age_days: age,
-    score,
-    implied_value_usd: Math.round((tvl * 1.5 + mcap * 0.5) * 100) / 100,
-    farm_plan: farmPlan(tvl, mcap, ch, age),
-  });
-}
-rows.sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
-
-function farmPlan(tvl: number, mcap: number, ch: number, age: number): string {
-  if (tvl > 0 && mcap === 0) return 'pre-mint: farm liquidity now, sell the first airdrop';
-  if (ch > 5) return 'fomo: wait for the dump, buy the second week';
-  if (age > 365) return 'blue chip: stake and forget it';
-  return 'watch: bridge in, claim the retrodrop, leave';
-}
-
-const board = { generated: 'token-radar-01', floor_usd: floor, rows };
-const radar = {
-  total: rows.length,
-  categories: Array.from(new Set(rows.map((r) => r.category))).sort(),
-  top: rows.slice(0, 5).map((r) => ({ slug: r.slug, score: r.score })),
-  rows,
-};
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
+writeFileSync(join(out, 'data.js'), dataScript(radar));
 
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
@@ -154,5 +96,12 @@ function copyFiles(from: string, to: string): string[] {
   }
   return copied;
 }
+
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+
+const dossier = buildDossier(out, {
+  text_max_bytes: TEXT_MAX_BYTES,
+  screenshot_caps: SCREENSHOT_CAPS,
+});
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
