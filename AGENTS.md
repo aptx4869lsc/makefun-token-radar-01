@@ -1,0 +1,8 @@
+# Agent Notes
+
+- Entry point: `main.ts` at repo root, run via `node /bot/main.ts` with no arguments.
+- Input directory: `/input` or `MAKEFUN_INPUT_DIR`.
+- Output directory: `/output` only (repo is read-only at grading time).
+- Deterministic output: no timestamps from Date.now(), no randomness, stable sort.
+- Repo size cap: 65536 bytes total. Keep code compact.
+- LICENSE: standard MIT text, no SPDX line.
