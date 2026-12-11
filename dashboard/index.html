@@ -3,44 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar: pre-token protocols ranked by implied value</title>
+<title>Token launch radar: pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
-<header>
-  <h1>Token launch radar</h1>
-  <p class="lede">
-    Every pre-token protocol on this board is scored on the record it has today.
-    The implied value is what the entry claims the protocol is worth if its record
-    stayed as it is; the farm plan is what a reader should do before or after a
-    token is issued. No prediction of whether or when a token arrives.
-  </p>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">◎</span>
+    <div>
+      <h1>Token launch radar</h1>
+      <p class="tagline">What a pre-token protocol's record is worth today, and what to farm before it prints.</p>
+    </div>
+  </div>
+  <div class="controls">
+    <label class="field">
+      <span>Filter</span>
+      <select id="filter-category">
+        <option value="all">All categories</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Watchlist only</span>
+      <input id="filter-watch" type="checkbox">
+    </label>
+    <label class="field">
+      <span>Min value</span>
+      <input id="filter-min" type="number" min="0" step="1000" value="0">
+    </label>
+    <button id="reset" type="button">Reset</button>
+  </div>
 </header>
 
-<main id="board" class="board">
-  <section class="toolbar" aria-label="Board controls">
-    <input id="search" type="search" placeholder="Filter by slug or name" autocomplete="off">
-    <select id="category" aria-label="Filter by category">
-      <option value="">All categories</option>
-    </select>
-    <label class="watchlist-toggle">
-      <input id="watchlist-only" type="checkbox">
-      <span>Watchlist only</span>
-    </label>
-    <span id="count" class="count" aria-live="polite">0 rows</span>
-  </section>
+<section class="stats" id="stats" aria-label="Board summary"></section>
 
+<main id="board" class="board">
   <table class="rank">
-    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
+    <caption class="sr-only">Protocols ranked by implied value</caption>
     <thead>
       <tr>
-        <th scope="col" class="col-rank">Rank</th>
-        <th scope="col" class="col-name">Protocol</th>
-        <th scope="col" class="col-cat">Category</th>
-        <th scope="col" class="col-value">Implied value</th>
-        <th scope="col" class="col-tvl">TVL</th>
-        <th scope="col" class="col-state">State</th>
+        <th scope="col" class="num">Rank</th>
+        <th scope="col">Protocol</th>
+        <th scope="col">Category</th>
+        <th scope="col" class="num">TVL</th>
+        <th scope="col" class="num">Implied value</th>
+        <th scope="col" class="num">Farm steps</th>
+        <th scope="col">Status</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
@@ -48,24 +57,20 @@
   <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-label="Protocol detail">
-  <button id="drawer-close" class="drawer-close" type="button" aria-label="Close detail">&times;</button>
-  <h2 id="drawer-title">Protocol</h2>
-  <dl class="facts">
-    <div><dt>Slug</dt><dd id="fact-slug"></dd></div>
-    <div><dt>Category</dt><dd id="fact-category"></dd></div>
-    <div><dt>Implied value</dt><dd id="fact-value"></dd></div>
-    <div><dt>TVL</dt><dd id="fact-tvl"></dd></div>
-    <div><dt>Age</dt><dd id="fact-age"></dd></div>
-    <div><dt>Watchlist</dt><dd id="fact-watch"></dd></div>
-  </dl>
+<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Protocol</h2>
+    <button id="drawer-close" type="button" aria-label="Close">×</button>
+  </div>
+  <dl class="facts" id="drawer-facts"></dl>
   <h3>Farm plan</h3>
-  <ol id="farm-steps" class="farm"></ol>
-  <p class="disclaimer">The implied value is this entry's own claim from the snapshot, not a make.fun judgment.</p>
+  <ol class="plan" id="drawer-plan"></ol>
+  <p class="disclaimer" id="drawer-note"></p>
 </aside>
 
 <footer class="foot">
-  <p>Static dashboard, no framework, no network. Data comes from <code>data.js</code> written beside this page.</p>
+  <p>Implied value is this board's own claim from the sealed snapshot; it is not a prediction of an airdrop or a listing.</p>
+  <p class="model" id="model-note"></p>
 </footer>
 
 <script src="data.js"></script>
