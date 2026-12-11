@@ -14,37 +14,29 @@
   var rings = 4;
   var maxR = Math.min(cx, cy) - 8;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#2a3550';
-  ctx.lineWidth = 1;
-
-  for (var r = 1; r <= rings; r++) {
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Range rings.
+    for (var r = 1; r <= rings; r++) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, (maxR * r) / rings, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(80,120,200,0.35)';
+      ctx.stroke();
+    }
+    // Cross hairs.
+    ctx.strokeStyle = 'rgba(80,120,200,0.2)';
     ctx.beginPath();
-    ctx.arc(cx, cy, (maxR * r) / rings, 0, Math.PI * 2);
+    ctx.moveTo(cx, 0); ctx.lineTo(cx, canvas.height);
+    ctx.moveTo(0, cy); ctx.lineTo(canvas.width, cy);
     ctx.stroke();
+    // Sweep line.
+    var angle = (Date.now() / 1000) % (Math.PI * 2);
+    ctx.strokeStyle = 'rgba(120,255,180,0.9)';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(angle) * maxR, cy + Math.sin(angle) * maxR);
+    ctx.stroke();
+    requestAnimationFrame(draw);
   }
-
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + maxR, cy);
-  ctx.stroke();
-
-  var sweep = Math.PI / 2;
-  ctx.strokeStyle = '#4ade80';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + Math.cos(sweep) * maxR, cy + Math.sin(sweep) * maxR);
-  ctx.stroke();
-
-  ctx.fillStyle = '#4ade80';
-  ctx.beginPath();
-  ctx.arc(cx + Math.cos(sweep) * maxR, cy + Math.sin(sweep) * maxR, 3, 0, Math.PI * 2);
-  ctx.fill();
-
-  var blipAngle = (steps * 0.9) % (Math.PI * 2);
-  ctx.fillStyle = '#f59e0b';
-  ctx.beginPath();
-  ctx.arc(cx + Math.cos(blipAngle) * maxR * 0.6, cy + Math.sin(blipAngle) * maxR * 0.6, 4, 0, Math.PI * 2);
-  ctx.fill();
+  draw();
 })();

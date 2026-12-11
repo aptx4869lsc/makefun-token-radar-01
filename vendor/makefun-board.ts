@@ -10,11 +10,12 @@ export interface Board {
 
 export function renderBoard(scored: Array<{ name: string; score: number; signals: Record<string, number> }>): Board {
   const scores = scored.map((s) => s.score).sort((a, b) => a - b);
-  const top = scored.length ? scored[0].score : 0;
-  const med = scores.length
+  const top = scores.length ? scores[scores.length - 1] : 0;
+  const mid = Math.floor(scores.length / 2);
+  const median = scores.length
     ? scores.length % 2
-      ? scores[Math.floor(scores.length / 2)]
-      : (scores[scores.length / 2 - 1] + scores[scores.length / 2]) / 2
+      ? scores[mid]
+      : (scores[mid - 1] + scores[mid]) / 2
     : 0;
 
   return {
@@ -22,7 +23,7 @@ export function renderBoard(scored: Array<{ name: string; score: number; signals
     summary: {
       count: scored.length,
       topScore: top,
-      medianScore: Math.round(med),
+      medianScore: Math.round(median),
     },
   };
 }
