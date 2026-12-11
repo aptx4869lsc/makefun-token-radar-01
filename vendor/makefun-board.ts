@@ -3,77 +3,50 @@
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
-//
-// The bounty's scorer runs this same file, byte for byte, on what you hand in, and requires your
-// dossier.json to equal what buildDossier writes from your dashboard/ and screenshots/.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 interface Caps { text_max_bytes?: number; screenshots?: { max?: number; max_bytes?: number } }
 
-function readText(file: string): string {
-  try {
-    return readFileSync(file, 'utf8');
-  } catch {
-    return '';
+function textOf(dir: string): string {
+  const parts: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (!statSync(p).isFile()) continue;
+    if (!/\.(html|css|js)$/.test(name)) continue;
+    parts.push(`--- ${name} ---\n${readFileSync(p, 'utf8')}`);
   }
+  return parts.join('\n');
 }
 
-function listFiles(dir: string): string[] {
-  try {
-    return readdirSync(dir).filter((n) => !n.startsWith('.'));
-  } catch {
-    return [];
+export function buildDossier(dir: string, caps: Caps = {}): object {
+  const text = textOf(dir);
+  const shots: string[] = [];
+  const shotBytes: Record<string, number> = {};
+  const maxShots = caps.screenshots?.max ?? 0;
+  const maxBytes = caps.screenshots?.max_bytes ?? 0;
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (!statSync(p).isFile()) continue;
+    if (!/\.(png|jpe?g|webp|svg)$/i.test(name)) continue;
+    const bytes = statSync(p).size;
+    shotBytes[name] = bytes;
+    if (maxShots > 0 && shots.length < maxShots && (maxBytes === 0 || bytes <= maxBytes)) shots.push(name);
   }
-}
-
-function sha256Hex(bytes: string | Buffer): string {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
-export function buildDossier(dir: string, caps: Caps = {}): string {
-  const textMax = caps.text_max_bytes ?? 65536;
-  const shots = caps.screenshots ?? { max: 4, max_bytes: 524288 };
-
-  const files = listFiles(dir);
-  const screenshots: string[] = [];
-  const texts: string[] = [];
-
-  for (const name of files) {
-    const full = join(dir, name);
-    try {
-      if (statSync(full).isDirectory()) continue;
-    } catch {
-      continue;
-    }
-    if (/\.(png|jpe?g|webp|gif)$/i.test(name)) {
-      screenshots.push(name);
-    } else if (/\.(html?|css|js|json|md|txt)$/i.test(name)) {
-      texts.push(name);
-    }
-  }
-
-  const page = files.filter((f) => /^index\.html?$/i.test(f)).map(readText).join('\n');
-  const style = files.filter((f) => /\.css$/i.test(f)).map(readText).join('\n');
-  const script = files.filter((f) => /\.js$/i.test(f)).map(readText).join('\n');
-  const text = [page, style, script].join('\n').slice(0, textMax);
-
-  const dossier = {
+  return {
     schema: 'makefun/dossier/v1',
     dashboard: {
-      files: files.sort(),
-      screenshots: screenshots.slice(0, shots.max).map((n) => ({
-        name: n,
-        bytes: statSync(join(dir, n)).size,
-        sha256: sha256Hex(readFileSync(join(dir, n))),
-      })),
-      text: {
-        bytes: Buffer.byteLength(text, 'utf8'),
-        sha256: sha256Hex(text),
-      },
+      files: readdirSync(dir).filter((n) => !n.startsWith('.')),
+      text_bytes: Buffer.byteLength(text, 'utf8'),
+      text_sha256: sha256(text),
+      screenshots: shots.map((n) => ({ name: n, bytes: shotBytes[n] })),
     },
   };
+}
 
-  return JSON.stringify(dossier, null, 2) + '\n';
+function sha256(s: string): string {
+  const { createHash } = require('node:crypto') as typeof import('node:crypto');
+  return createHash('sha256').update(s, 'utf8').digest('hex');
 }

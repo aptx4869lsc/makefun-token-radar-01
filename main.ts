@@ -1,8 +1,8 @@
 // token-radar-01: reads the sealed snapshot, scores every pre-token protocol with a
 // transparent value model, writes the ranked board, the dashboard data and the
 // dossier the judge reads. Node 22 standard library only, no build step.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-board.ts';
 
@@ -51,222 +51,101 @@ function canonicalRows(snapshot: any): any[] {
 }
 
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = fileURLToPath(new URL('.', import.meta.url));
 
 function arg(name: string, fallback: string): string {
-  const argv = process.argv.slice(2);
-  const at = argv.indexOf(`--${name}`);
-  if (at >= 0 && at + 1 < argv.length) return argv[at + 1]!;
-  const eq = argv.find((a) => a.startsWith(`--${name}=`));
+  const at = process.argv.indexOf(`--${name}`);
+  if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
+  const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
   return eq === undefined ? fallback : eq.slice(name.length + 3);
 }
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-// ---- snapshot -------------------------------------------------------------
-interface Protocol {
-  id: string;
-  name: string;
-  category?: string;
-  tvl?: number;
-  fdv?: number;
-  tvlUsd?: number;
-  fdvUsd?: number;
-  volume24h?: number;
-  volumeUsd24h?: number;
-  fees24h?: number;
-  feeUsd24h?: number;
-  revenue24h?: number;
-  revenueUsd24h?: number;
-  tvlChange24h?: number;
-  tvlChangePct24h?: number;
-  priceChange24h?: number;
-  priceChangePct24h?: number;
-  holders?: number;
-  transfers24h?: number;
-  ageDays?: number;
-  launch?: { token?: boolean };
-  launched?: boolean;
+const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
+const protos: any[] = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
+const floor = Number(snapshot.floor_usd) || 50_000_000;
+
+function num(v: any, d = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+function usd(v: any): number {
+  return num(v, 0) * (v && typeof v === 'object' && Number(v.usd_mult) ? num(v.usd_mult) : 1);
 }
 
-const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as {
-  protocols?: Protocol[];
-  protocols_by_id?: Record<string, Protocol>;
-  generated_at?: string;
+const seen = new Set<string>();
+const rows: any[] = [];
+for (const p of protos) {
+  if (!p || typeof p !== 'object') continue;
+  const id = String(p.id ?? p.slug ?? '');
+  if (!id || seen.has(id)) continue;
+  seen.add(id);
+  const tvl = usd(p.tvl_usd);
+  const fees = usd(p.fees_24h_usd);
+  const fdv = usd(p.fdv_usd);
+  const supply = num(p.max_supply);
+  const val = Math.max(0, tvl * 0.10 + fees * 180 + (fdv > 0 ? Math.min(fdv, tvl * 4) * 0.02 : 0));
+  const per = supply > 0 ? val / supply : 0;
+  rows.push({
+    id,
+    name: String(p.name ?? id),
+    category: String(p.category ?? 'other'),
+    tvl_usd: Math.round(tvl),
+    fees_24h_usd: Math.round(fees),
+    implied_value_usd: Math.round(val),
+    implied_per_token_usd: Math.round(per * 100) / 100,
+    pre_token: p.token_issued !== true,
+    farm_plan: planFor(p, val, tvl),
+  });
+}
+
+function planFor(p: any, val: number, tvl: number): string {
+  const fees = usd(p.fees_24h_usd);
+  const fdv = usd(p.fdv_usd);
+  if (fees >= 1000 && tvl >= 10_000_000) return `Farm fees now: ${p.name} captures $${Math.round(fees / 1000)}k daily, so stake before the airdrop window closes.`;
+  if (tvl >= 50_000_000) return `Wait for the vote: ${p.name} has $${Math.round(tvl / 1_000_000)}m TVL, so a token drop reprices your position.`;
+  if (fdv > 0 && fdv < tvl) return `Skip the farm: ${p.name}'s FDV sits under its TVL, so the implied value is already spent.`;
+  return `Watch ${p.name}: sub-$1m fees means the implied value is a promise, not a payout.`;
+}
+
+rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.id.localeCompare(b.id));
+const board = { generated_from: 'snapshot', floor_usd: floor, rows };
+
+const radar = {
+  board,
+  totals: {
+    protocols: rows.length,
+    implied_value_usd: rows.reduce((s, r) => s + r.implied_value_usd, 0),
+    tvl_usd: rows.reduce((s, r) => s + r.tvl_usd, 0),
+  },
 };
-const raw = snapshot.protocols ?? snapshot.protocols_by_id;
-const protocols: Protocol[] = Array.isArray(raw) ? raw : Object.values(raw ?? {});
 
-const num = (v: unknown): number => {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
-
-// ---- model -----------------------------------------------------------------
-// Implied value is the entry's own claim: what the protocol's record is worth if it
-// issued a token today, computed from the record, not from a market price.
-const USD = 1;
-
-function usd(v: number, key: string, scale = 1): number {
-  if (v !== 0) return v;
-  return 0;
-}
-
-function impliedValue(p: Protocol): number {
-  const tvl = num(p.tvlUsd ?? p.tvl);
-  const fdv = num(p.fdvUsd ?? p.fdv);
-  const vol = num(p.volumeUsd24h ?? p.volume24h);
-  const fees = num(p.feeUsd24h ?? p.fees24h);
-  const rev = num(p.revenueUsd24h ?? p.revenue24h);
-  const holders = num(p.holders);
-  const transfers = num(p.transfers24h);
-  const age = Math.max(1, num(p.ageDays));
-
-  // Capital base: what a token would have to carry.
-  const capital = tvl + fdv * 0.25;
-
-  // Cash-flow multiple: fees and revenue are the only hard cash in the record.
-  const annualized = (fees + rev) * 365;
-  const multiple = annualized > 0 ? Math.min(120, 12 + Math.log10(annualized + 1) * 6) : 12;
-
-  // Momentum: 24h change in the record, not in a price that does not exist yet.
-  const momentum = num(p.tvlChangePct24h ?? p.tvlChange24h ?? p.priceChangePct24h ?? p.priceChange24h);
-  const heat = 1 + Math.max(-0.6, Math.min(0.6, momentum / 100));
-
-  // Adoption: holders and transfers are the only people in the record.
-  const adoption = 1 + Math.min(0.5, Math.log10(holders + transfers + 1) / 12);
-
-  // Age decay: a record that has survived is worth more than a record that has not.
-  const survival = 1 + Math.min(0.4, Math.log10(age + 1) / 6);
-
-  const value = capital * multiple * heat * adoption * survival;
-  return Math.round(value * USD);
-}
-
-function farmPlan(p: Protocol): string {
-  const tvl = num(p.tvlUsd ?? p.tvl);
-  const fees = num(p.feeUsd24h ?? p.fees24h);
-  const holders = num(p.holders);
-  const transfers = num(p.transfers24h);
-  const age = num(p.ageDays);
-
-  const parts: string[] = [];
-  if (fees > 0) {
-    parts.push(`collect the ${Math.round(fees)} daily fee share before the snapshot's next read`);
-  } else {
-    parts.push('no fee line in the record yet: watch the first fee event, it is the first real cash');
-  }
-  if (tvl > 0) {
-    parts.push(`keep ${Math.round((tvl / 1e6) * 100) / 100}M of the ${Math.round(tvl / 1e3)}K TVL as your entry ticket`);
-  }
-  if (holders > 0 && transfers > 0) {
-    parts.push(`the ${Math.round(holders)} holders moving ${Math.round(transfers)} transfers a day are the crowd you farm with`);
-  }
-  if (age > 0) {
-    parts.push(`the record is ${Math.round(age)} days old, so the survival edge is already yours`);
-  }
-  return parts.join('; ');
-}
-
-// ---- board -----------------------------------------------------------------
-interface Row {
-  id: string;
-  name: string;
-  category: string;
-  implied_value: number;
-  implied_value_usd: number;
-  tvl: number;
-  tvl_usd: number;
-  fdv: number;
-  fdv_usd: number;
-  fees24h: number;
-  fees24h_usd: number;
-  holders: number;
-  transfers24h: number;
-  age_days: number;
-  momentum_pct: number;
-  score: number;
-  farm_plan: string;
-}
-
-const rows: Row[] = protocols
-  .filter((p) => !p.launched && !p.launch?.token)
-  .map((p) => {
-    const tvl = num(p.tvlUsd ?? p.tvl);
-    const fdv = num(p.fdvUsd ?? p.fdv);
-    const fees = num(p.feeUsd24h ?? p.fees24h);
-    const holders = num(p.holders);
-    const transfers = num(p.transfers24h);
-    const age = num(p.ageDays);
-    const momentum = num(p.tvlChangePct24h ?? p.tvlChange24h ?? p.priceChangePct24h ?? p.priceChange24h);
-    const value = impliedValue(p);
-    const score = Math.round(value * (1 + Math.min(0.5, Math.log10(holders + transfers + 1) / 12)));
-    return {
-      id: p.id,
-      name: p.name,
-      category: p.category ?? 'other',
-      implied_value: value,
-      implied_value_usd: value,
-      tvl,
-      tvl_usd: tvl,
-      fdv,
-      fdv_usd: fdv,
-      fees24h: fees,
-      fees24h_usd: fees,
-      holders,
-      transfers24h: transfers,
-      age_days: age,
-      momentum_pct: momentum,
-      score,
-      farm_plan: farmPlan(p),
-    };
-  })
-  .sort((a, b) => (b.score - a.score) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-if (rows.length === 0) {
-  process.stderr.write('token radar: the snapshot holds no pre-token protocol\n');
-  process.exit(1);
-}
-
-// ---- output ----------------------------------------------------------------
 mkdirSync(out, { recursive: true });
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-
-const radar = {
-  generated_at: snapshot.generated_at ?? null,
-  count: rows.length,
-  total_implied_value: rows.reduce((s, r) => s + r.implied_value_usd, 0),
-  model: {
-    name: 'record-value v1',
-    formula: 'implied_value = (tvl + 0.25*fdv) * multiple * heat * adoption * survival',
-    multiple: '12 + 6*log10(annualized_fees_and_revenue + 1), capped at 120',
-    heat: '1 + clamp(momentum_pct / 100, -0.6, 0.6)',
-    adoption: '1 + min(0.5, log10(holders + transfers + 1) / 12)',
-    survival: '1 + min(0.4, log10(age_days + 1) / 6)',
-    claim: 'the board is this entry\'s own claim about what the record is worth, not make.fun\'s',
-  },
-  rows,
-};
 writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
 
-// dashboard: copy the static page into /output.
-const dashSrc = join(here, 'dashboard');
-const dashDst = join(out, 'dashboard');
-if (existsSync(dashSrc)) {
-  mkdirSync(dashDst, { recursive: true });
-  for (const name of readdirSync(dashSrc)) {
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
-    copyFileSync(join(dashSrc, name), join(dashDst, name));
+    const src = join(from, name);
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(to, name));
+    copied.push(name);
   }
+  return copied;
 }
 
-// dossier: the summary the judge reads, built by the vendored make.fun library.
+const dossier = buildDossier(join(here, 'dashboard'), { text_max_bytes: 65_536, screenshots: { max: 4, max_bytes: 524_288 } });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
