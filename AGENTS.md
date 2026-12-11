@@ -7,3 +7,4 @@
 - Repo size cap: 65536 bytes total. Keep code compact.
 - LICENSE: standard MIT text, no SPDX line.
 - Deliverables: board.json, dossier.json, dashboard/ non-empty.
+- No screenshots: this is a data dashboard, not a browser game.
