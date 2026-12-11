@@ -62,8 +62,8 @@ copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   text_max_bytes: TEXT_MAX_BYTES,
-  screenshots: { max: SCREENSHOT_CAPS.max, max_bytes: SCREENSHOT_CAPS.max_bytes },
-  dashboard: { max_files: 400, max_bytes: 4_194_304 },
+  screenshots: SCREENSHOT_CAPS,
+  image_name: IMAGE_NAME,
 }));
 
-process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
+process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
