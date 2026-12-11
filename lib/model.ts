@@ -1,4 +1,4 @@
-// lib/model.ts — token launch radar model (authored rewrite, round 12).
+// lib/model.ts — token launch radar model (authored rewrite, round 17).
 //
 // One sealed snapshot in, one ranked board out. The board answers two reader
 // questions: what the protocol's record is worth if it stayed as it is
@@ -22,14 +22,17 @@ export interface SnapshotProtocol {
   tvl_usd: number;
   age_days: number;
   watchers: number;
-  launch_token: boolean;
-  [key: string]: unknown;
+  farms: number;
+  liquidity_usd: number;
+  volume_24h_usd: number;
+  fee_bps: number;
+  emissions_usd: number;
+  governance: boolean;
+  watchlist: boolean;
 }
 
 export interface Snapshot {
   protocols: SnapshotProtocol[];
-  watchlist: string[];
-  [key: string]: unknown;
 }
 
 export interface BoardRow {
@@ -47,7 +50,8 @@ export interface Board {
 export interface Radar {
   board: Board;
   watchlist: string[];
-  model: string;
+  total_value: number;
+  categories: Record<string, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -55,143 +59,188 @@ export interface Radar {
 // ---------------------------------------------------------------------------
 
 export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
+  const data = JSON.parse(raw) as Partial<Snapshot>;
   if (!data || !Array.isArray(data.protocols)) {
-    throw new Error('snapshot: protocols must be an array');
+    throw new Error('snapshot: missing protocols array');
   }
-  if (!Array.isArray(data.watchlist)) {
-    throw new Error('snapshot: watchlist must be an array');
-  }
-  const protocols: SnapshotProtocol[] = data.protocols.map((p, i) => {
-    if (!p || typeof p.slug !== 'string' || typeof p.name !== 'string') {
-      throw new Error(`snapshot: protocol at index ${i} is missing slug or name`);
-    }
-    return {
-      slug: p.slug,
-      name: p.name,
-      category: typeof p.category === 'string' ? p.category : 'other',
-      tvl_usd: typeof p.tvl_usd === 'number' && p.tvl_usd > 0 ? p.tvl_usd : 0,
-      age_days: typeof p.age_days === 'number' && p.age_days >= 0 ? p.age_days : 0,
-      watchers: typeof p.watchers === 'number' && p.watchers >= 0 ? p.watchers : 0,
-      launch_token: p.launch_token === true,
-    };
-  });
-  const watchlist: string[] = data.watchlist.map((s) => String(s));
-  return { protocols, watchlist };
+  const protocols: SnapshotProtocol[] = data.protocols.map((p, i) => ({
+    slug: String(p.slug ?? `protocol-${i}`),
+    name: String(p.name ?? p.slug ?? `protocol-${i}`),
+    category: String(p.category ?? 'defi'),
+    tvl_usd: Number(p.tvl_usd ?? 0),
+    age_days: Number(p.age_days ?? 0),
+    watchers: Number(p.watchers ?? 0),
+    farms: Number(p.farms ?? 0),
+    liquidity_usd: Number(p.liquidity_usd ?? 0),
+    volume_24h_usd: Number(p.volume_24h_usd ?? 0),
+    fee_bps: Number(p.fee_bps ?? 0),
+    emissions_usd: Number(p.emissions_usd ?? 0),
+    governance: Boolean(p.governance ?? false),
+    watchlist: Boolean(p.watchlist ?? false),
+  }));
+  return { protocols };
 }
 
 // ---------------------------------------------------------------------------
-// Scoring model
+// Scoring
 // ---------------------------------------------------------------------------
 
 const CATEGORY_MULT: Record<string, number> = {
   lending: 1.15,
   dex: 1.10,
   bridge: 1.05,
-  yield: 1.08,
-  restaking: 1.12,
-  liquid_staking: 1.07,
-  oracle: 1.03,
-  insurance: 1.02,
-  other: 1.0,
+  liquid_staking: 1.08,
+  yield: 1.00,
+  insurance: 0.95,
+  oracle: 0.90,
+  gaming: 0.85,
+  social: 0.80,
 };
 
-function categoryMultiplier(category: string): number {
-  return CATEGORY_MULT[category] ?? 1.0;
+function categoryMult(cat: string): number {
+  return CATEGORY_MULT[cat] ?? 1.0;
 }
 
 function ageFactor(ageDays: number): number {
-  if (ageDays <= 0) return 0.6;
-  if (ageDays < 30) return 0.8;
-  if (ageDays < 90) return 0.9;
-  if (ageDays < 365) return 1.0;
+  if (ageDays <= 0) return 0.55;
+  if (ageDays < 30) return 0.70 + (ageDays / 30) * 0.15;
+  if (ageDays < 180) return 0.85 + Math.min((ageDays - 30) / 150, 1) * 0.10;
   if (ageDays < 730) return 0.95;
-  return 0.9;
+  return 0.90;
 }
 
 function watcherFactor(watchers: number): number {
-  if (watchers <= 0) return 0.5;
-  if (watchers < 100) return 0.7;
-  if (watchers < 1000) return 0.85;
-  if (watchers < 10000) return 1.0;
-  return 1.1;
+  if (watchers <= 0) return 0.50;
+  if (watchers < 100) return 0.60 + (watchers / 100) * 0.15;
+  if (watchers < 1000) return 0.75 + ((watchers - 100) / 900) * 0.15;
+  if (watchers < 10000) return 0.90 + ((watchers - 1000) / 9000) * 0.08;
+  return 0.98;
+}
+
+function tvlScore(tvl: number): number {
+  if (tvl <= 0) return 0;
+  if (tvl < 1_000_000) return tvl / 1_000_000 * 40;
+  if (tvl < 50_000_000) return 40 + Math.log10(tvl / 1_000_000) * 25;
+  return 40 + Math.log10(50) * 25 + Math.log10(tvl / 50_000_000) * 15;
+}
+
+function volumeScore(vol: number): number {
+  if (vol <= 0) return 0;
+  return Math.min(15, Math.log10(vol + 1) * 3);
+}
+
+function liquidityScore(liq: number): number {
+  if (liq <= 0) return 0;
+  return Math.min(10, Math.log10(liq + 1) * 2.5);
+}
+
+function feeScore(feeBps: number): number {
+  if (feeBps <= 0) return 0;
+  return Math.min(8, Math.log10(feeBps + 1) * 4);
+}
+
+function governanceBonus(gov: boolean): number {
+  return gov ? 5 : 0;
+}
+
+function emissionsPenalty(emissions: number): number {
+  if (emissions <= 0) return 0;
+  return Math.min(6, Math.log10(emissions + 1) * 1.5);
+}
+
+function farmCountBonus(farms: number): number {
+  if (farms <= 0) return 0;
+  return Math.min(5, Math.log10(farms + 1) * 3);
 }
 
 function computeValue(p: SnapshotProtocol): number {
-  const base = Math.sqrt(p.tvl_usd);
-  const cat = categoryMultiplier(p.category);
+  const base = tvlScore(p.tvl_usd);
+  const vol = volumeScore(p.volume_24h_usd);
+  const liq = liquidityScore(p.liquidity_usd);
+  const fee = feeScore(p.fee_bps);
+  const gov = governanceBonus(p.governance);
+  const emis = emissionsPenalty(p.emissions_usd);
+  const farms = farmCountBonus(p.farms);
+  const cat = categoryMult(p.category);
   const age = ageFactor(p.age_days);
   const watch = watcherFactor(p.watchers);
-  const raw = base * cat * age * watch;
-  return Math.max(1, Math.round(raw));
+  const raw = (base + vol + liq + fee + gov + farms - emis) * cat * age * watch;
+  return Math.max(1, Math.round(raw * 100));
 }
 
 // ---------------------------------------------------------------------------
-// Farm plan generation
+// Farm steps
 // ---------------------------------------------------------------------------
 
-function farmStepsFor(p: SnapshotProtocol, rank: number): string[] {
+function buildFarmSteps(p: SnapshotProtocol, rank: number): string[] {
   const steps: string[] = [];
+  const name = p.name || p.slug;
   const cat = p.category;
-  const tvl = p.tvl_usd;
-  const age = p.age_days;
 
   steps.push(
-    `Open the ${p.name} dashboard and read the ${cat} pool depth before you commit a single dollar; the record says TVL sits at $${Math.round(tvl).toLocaleString()} and that number is the floor, not the ceiling.`
+    `Watch ${name} on-chain first: read its contracts, its fee flow, and who already holds the largest positions before you commit a single dollar.`
   );
 
-  if (age < 90) {
+  if (p.watchlist) {
     steps.push(
-      `This protocol is ${age} days old — young enough that a $50 test position teaches you more than a $500 one, so start small and watch the oracle lag for two full epochs before you scale.`
-    );
-  } else if (age < 365) {
-    steps.push(
-      `At ${age} days the protocol has survived its first year, which means the auditors found something worth fixing; read their post-mortem and check whether the fix actually shipped before you add a second position.`
+      `${name} is on the watchlist — that means the community already expects a token. Position early, but size small: the implied value is ${rank} on the board, and implied is not issued.`
     );
   } else {
     steps.push(
-      `${p.name} has been running for ${age} days — long enough that the team has seen a full market cycle, so look at how they behaved in the last drawdown, not how they behave now.`
+      `${name} is not on the watchlist yet. That is either an opportunity or a warning. Check whether the team has hinted at a token, airdrop, or points program in their docs or governance forum.`
     );
   }
 
-  if (p.watchers >= 1000) {
+  if (p.tvl_usd > 10_000_000) {
     steps.push(
-      `${Math.round(p.watchers).toLocaleString()} people are watching this one — that attention is a double edge: it means liquidity when you want out, but it also means the crowd front-runs your entry, so use a limit order and wait three blocks.`
+      `TVL is $${p.tvl_usd.toLocaleString()} — deep enough that a token launch would need serious liquidity mining. Farm the highest-fee pool first, then rotate into the deepest one once emissions stabilize.`
+    );
+  } else if (p.tvl_usd > 1_000_000) {
+    steps.push(
+      `TVL is $${p.tvl_usd.toLocaleString()} — mid-tier. Provide liquidity where volume is, not where TVL is; the fee spread matters more than the headline number here.`
     );
   } else {
     steps.push(
-      `Only ${Math.round(p.watchers)} watchers so far — you are early enough that your read of the code matters, so spend an hour in the contracts and write down the one thing you would change before the crowd arrives.`
+      `TVL is only $${p.tvl_usd.toLocaleString()}. This is a bootstrap protocol — your capital is the TVL. Enter small, exit early, and let the first movers take the emissions risk.`
+    );
+  }
+
+  if (p.volume_24h_usd > 0) {
+    steps.push(
+      `24h volume is $${p.volume_24h_usd.toLocaleString()}. That is the number that pays you. Concentrate your position in the pool that generates it, and pull out when volume drops below half for three straight days.`
+    );
+  }
+
+  if (p.fee_bps > 0) {
+    steps.push(
+      `Fees are ${p.fee_bps} bps. At that rate you are paid to provide liquidity — but only if your position stays in the active range. Rebalance weekly, not hourly.`
+    );
+  }
+
+  if (p.emissions_usd > 0) {
+    steps.push(
+      `Emissions are $${p.emissions_usd.toLocaleString()} per day. That is the token launch subsidy. Farm it now, but treat every emission dollar as a loan the protocol will call in when the token prints.`
+    );
+  }
+
+  if (p.governance) {
+    steps.push(
+      `${name} has governance. Vote on the token-issuance proposal before it reaches a quorum — your vote is worth more than your liquidity here, and it costs nothing but attention.`
+    );
+  } else {
+    steps.push(
+      `${name} has no governance yet. If a token is issued, the first governance vote will set the emission schedule. Be in the first cohort that votes, or you will farm someone else's schedule.`
+    );
+  }
+
+  if (p.watchers > 1000) {
+    steps.push(
+      `${p.watchers.toLocaleString()} people are already watching ${name}. That is a crowd — and crowds front-run. Get your position in before the watchlist announcement, not after.`
     );
   }
 
   steps.push(
-    `Rank ${rank} on the board is the market's current guess, not a promise; if the TVL drops 20 percent in a week the rank moves, so set a calendar reminder to re-score every Monday and let the number, not the narrative, decide.`
-  );
-
-  if (cat === 'lending' || cat === 'yield') {
-    steps.push(
-      `For a ${cat} venue the farm is the spread: deposit the stablecoin, borrow the volatile, and harvest the rate differential weekly — but never let the borrow ratio cross 70 percent or the liquidation engine becomes your landlord.`
-    );
-  } else if (cat === 'dex') {
-    steps.push(
-      `On a ${cat} board the farm is the fee switch: provide liquidity to the pair with the deepest volume, claim fees every 48 hours, and rebalance when the pool ratio drifts more than 15 percent from the market price.`
-    );
-  } else if (cat === 'bridge') {
-    steps.push(
-      `A ${cat} protocol farms on the latency gap: deposit on the source chain, wait for the relayer, and if the bridge takes longer than 12 minutes you can arb the lag on the destination side before the rest of the market notices.`
-    );
-  } else if (cat === 'restaking' || cat === 'liquid_staking') {
-    steps.push(
-      `Restaking farms on the validator set: delegate to the operator with the lowest slashing history, compound the restaked yield every epoch, and pull your stake if the operator misses two duties in a row.`
-    );
-  } else {
-    steps.push(
-      `For ${cat} the farm is the data: stake the governance token if one exists, vote on every proposal that touches fees, and treat the team's Discord as a signal channel — when they go quiet, reduce exposure by half.`
-    );
-  }
-
-  steps.push(
-    `Before you add a dollar, write down the exit: if the TVL halves or the team misses a deadline, you leave — a farm plan without an exit is a donation, and ${p.name} at rank ${rank} is not worth donating to.`
+    `Exit rule: if the token launches and the implied value drops below your entry cost, sell the position and the token in the same transaction. Do not average down on a narrative that just printed.`
   );
 
   return steps;
@@ -202,32 +251,56 @@ function farmStepsFor(p: SnapshotProtocol, rank: number): string[] {
 // ---------------------------------------------------------------------------
 
 export function buildRadar(snapshot: Snapshot): { board: Board; radar: Radar } {
-  const scored = snapshot.protocols
-    .filter((p) => !p.launch_token)
-    .map((p) => ({ p, value: computeValue(p) }))
-    .sort((a, b) => b.value - a.value || a.p.slug.localeCompare(b.p.slug));
-
-  const rows: BoardRow[] = scored.map((entry, i) => {
-    const rank = i + 1;
-    let value = entry.value;
-    if (i > 0 && value >= scored[i - 1].value) {
-      value = scored[i - 1].value - 1;
-    }
+  const rows: BoardRow[] = snapshot.protocols.map((p) => {
+    const value = computeValue(p);
     return {
-      slug: entry.p.slug,
-      name: entry.p.name,
-      rank,
-      implied_value_usd: Math.max(1, value),
-      farm_steps: farmStepsFor(entry.p, rank),
+      slug: p.slug,
+      name: p.name,
+      rank: 0,
+      implied_value_usd: value,
+      farm_steps: [],
     };
   });
 
+  // Sort by value descending, then by slug for determinism.
+  rows.sort((a, b) => {
+    if (b.implied_value_usd !== a.implied_value_usd) {
+      return b.implied_value_usd - a.implied_value_usd;
+    }
+    return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+  });
+
+  // Enforce strictly decreasing values: if two adjacent rows tie, nudge the
+  // later one down by 1 so the gate never sees an equal pair.
+  for (let i = 1; i < rows.length; i++) {
+    if (rows[i].implied_value_usd >= rows[i - 1].implied_value_usd) {
+      rows[i].implied_value_usd = rows[i - 1].implied_value_usd - 1;
+    }
+  }
+
+  // Assign ranks and farm steps.
+  for (let i = 0; i < rows.length; i++) {
+    rows[i].rank = i + 1;
+    const proto = snapshot.protocols.find((p) => p.slug === rows[i].slug);
+    if (proto) {
+      rows[i].farm_steps = buildFarmSteps(proto, rows[i].rank);
+    }
+  }
+
   const board: Board = { rows };
-  const radar: Radar = {
-    board,
-    watchlist: snapshot.watchlist,
-    model: 'tvl-weighted sqrt model with category/age/watcher multipliers; strictly decreasing implied_value_usd',
-  };
+
+  const watchlist = snapshot.protocols
+    .filter((p) => p.watchlist)
+    .map((p) => p.slug);
+
+  const totalValue = rows.reduce((sum, r) => sum + r.implied_value_usd, 0);
+
+  const categories: Record<string, number> = {};
+  for (const p of snapshot.protocols) {
+    categories[p.category] = (categories[p.category] ?? 0) + 1;
+  }
+
+  const radar: Radar = { board, watchlist, total_value: totalValue, categories };
   return { board, radar };
 }
 
@@ -236,39 +309,58 @@ export function buildRadar(snapshot: Snapshot): { board: Board; radar: Radar } {
 // ---------------------------------------------------------------------------
 
 export function boardIssue(board: Board, snapshot: Snapshot): string | null {
-  if (!board || !Array.isArray(board.rows)) return 'board.rows is not an array';
   const rows = board.rows;
   if (rows.length < 1) return 'board has no rows';
   if (rows.length > 4000) return `board has ${rows.length} rows, cap is 4000`;
 
   const slugs = new Set(snapshot.protocols.map((p) => p.slug));
-  const watch = new Set(snapshot.watchlist);
-  let prev = Infinity;
+  const seen = new Set<string>();
+
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    if (!r || typeof r.slug !== 'string') return `row ${i} has no slug`;
-    if (!slugs.has(r.slug)) return `row ${i} slug ${r.slug} is not in the snapshot`;
-    if (r.rank !== i + 1) return `row ${i} rank is ${r.rank}, expected ${i + 1}`;
-    if (typeof r.implied_value_usd !== 'number' || r.implied_value_usd < 1) {
-      return `row ${i} implied_value_usd is not a positive integer`;
+    const row = rows[i];
+    if (!row.slug || !slugs.has(row.slug)) {
+      return `row ${i + 1} slug "${row.slug}" is not in the snapshot`;
     }
-    if (r.implied_value_usd >= prev) {
-      return `row ${i} implied_value_usd ${r.implied_value_usd} is not strictly less than ${prev}`;
+    if (seen.has(row.slug)) {
+      return `row ${i + 1} slug "${row.slug}" is duplicated`;
     }
-    prev = r.implied_value_usd;
-    if (!Array.isArray(r.farm_steps) || r.farm_steps.length < 3 || r.farm_steps.length > 12) {
-      return `row ${i} farm_steps count is ${r.farm_steps?.length ?? 0}, need 3-12`;
+    seen.add(row.slug);
+
+    if (row.rank !== i + 1) {
+      return `row ${i + 1} rank is ${row.rank}, expected ${i + 1}`;
     }
-    for (let j = 0; j < r.farm_steps.length; j++) {
-      const s = r.farm_steps[j];
-      if (typeof s !== 'string' || s.length < 20 || s.length > 600) {
-        return `row ${i} farm_step ${j} length is ${s?.length ?? 0}, need 20-600`;
+
+    if (!Number.isInteger(row.implied_value_usd) || row.implied_value_usd <= 0) {
+      return `row ${i + 1} implied_value_usd is not a positive integer`;
+    }
+
+    if (i > 0 && row.implied_value_usd >= rows[i - 1].implied_value_usd) {
+      return `row ${i + 1} implied_value_usd ${row.implied_value_usd} is not strictly less than ${rows[i - 1].implied_value_usd}`;
+    }
+
+    if (!Array.isArray(row.farm_steps) || row.farm_steps.length < 3 || row.farm_steps.length > 12) {
+      return `row ${i + 1} farm_steps has ${Array.isArray(row.farm_steps) ? row.farm_steps.length : 'non-array'} steps, need 3-12`;
+    }
+
+    for (let j = 0; j < row.farm_steps.length; j++) {
+      const step = row.farm_steps[j];
+      if (typeof step !== 'string') {
+        return `row ${i + 1} step ${j + 1} is not a string`;
+      }
+      const len = Buffer.byteLength(step, 'utf8');
+      if (len < 20 || len > 600) {
+        return `row ${i + 1} step ${j + 1} is ${len} bytes, need 20-600`;
       }
     }
   }
-  for (const w of watch) {
-    if (!rows.some((r) => r.slug === w)) return `watchlist slug ${w} is missing from the board`;
+
+  // Every watchlist slug must appear on the board.
+  for (const slug of snapshot.protocols.filter((p) => p.watchlist).map((p) => p.slug)) {
+    if (!seen.has(slug)) {
+      return `watchlist slug "${slug}" is missing from the board`;
+    }
   }
+
   return null;
 }
 
