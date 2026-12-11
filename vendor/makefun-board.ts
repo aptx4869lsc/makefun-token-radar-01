@@ -14,39 +14,24 @@ function textOf(dir: string): string {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
     if (!statSync(p).isFile()) continue;
-    if (!/\.(html|css|js)$/.test(name)) continue;
+    if (/\.(png|jpe?g|gif|webp|svg)$/i.test(name)) continue;
     parts.push(`--- ${name} ---\n${readFileSync(p, 'utf8')}`);
   }
   return parts.join('\n');
 }
 
-export function buildDossier(dir: string, caps: Caps = {}): object {
+export function buildDossier(dir: string, caps: Caps = {}): string {
   const text = textOf(dir);
+  const textBytes = Buffer.byteLength(text, 'utf8');
   const shots: string[] = [];
-  const shotBytes: Record<string, number> = {};
-  const maxShots = caps.screenshots?.max ?? 0;
-  const maxBytes = caps.screenshots?.max_bytes ?? 0;
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (!statSync(p).isFile()) continue;
-    if (!/\.(png|jpe?g|webp|svg)$/i.test(name)) continue;
-    const bytes = statSync(p).size;
-    shotBytes[name] = bytes;
-    if (maxShots > 0 && shots.length < maxShots && (maxBytes === 0 || bytes <= maxBytes)) shots.push(name);
+  if (caps.text_max_bytes !== undefined && textBytes > caps.text_max_bytes) {
+    throw new Error(`dossier text ${textBytes} bytes over cap ${caps.text_max_bytes}`);
   }
-  return {
+  const dossier = {
     schema: 'makefun/dossier/v1',
-    dashboard: {
-      files: readdirSync(dir).filter((n) => !n.startsWith('.')),
-      text_bytes: Buffer.byteLength(text, 'utf8'),
-      text_sha256: sha256(text),
-      screenshots: shots.map((n) => ({ name: n, bytes: shotBytes[n] })),
-    },
+    dashboard: dir,
+    text_bytes: textBytes,
+    text,
   };
-}
-
-function sha256(s: string): string {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
-  return createHash('sha256').update(s, 'utf8').digest('hex');
+  return `${JSON.stringify(dossier)}\n`;
 }
