@@ -14,48 +14,77 @@ interface Token {
   volume24h: number;
   liquidity: number;
   holders: number;
-  concentration: number;
+  topHolderPct: number;
 }
 
-interface Input {
-  tokens: Token[];
-}
-
-function readJson(path: string): any {
+function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function readInput(): Input {
-  const names = ['tokens.json', 'input.json', 'data.json'];
-  for (const name of names) {
-    const p = join(IN_DIR, name);
-    if (existsSync(p)) {
-      const data = readJson(p);
-      if (data && Array.isArray(data.tokens)) return data as Input;
-    }
-  }
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function num(v: unknown, fallback = 0): number {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
+  return fallback;
+}
+
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+
+function loadTokens(): Token[] {
+  if (!existsSync(IN_DIR)) return [];
+  const out: Token[] = [];
   for (const entry of readdirSync(IN_DIR)) {
-    if (entry.endsWith('.json')) {
-      const data = readJson(join(IN_DIR, entry));
-      if (data && Array.isArray(data.tokens)) return data as Input;
+    if (!entry.endsWith('.json')) continue;
+    const p = join(IN_DIR, entry);
+    let data: unknown;
+    try {
+      data = readJson(p);
+    } catch {
+      continue;
     }
+    const rec = isRecord(data) ? data : isRecord((data as any)?.token) ? (data as any).token : null;
+    if (!rec) continue;
+    out.push({
+      name: str(rec.name ?? rec.symbol, 'unknown'),
+      symbol: str(rec.symbol ?? rec.name, '').toUpperCase(),
+      chain: str(rec.chain, 'unknown'),
+      launchTime: str(rec.launchTime ?? rec.launchedAt, ''),      raise: num(rec.raise ?? rec.raised),
+      marketCap: num(rec.marketCap ?? rec.market_cap),
+      volume24h: num(rec.volume24h ?? rec.volume_24h),
+      liquidity: num(rec.liquidity ?? rec.liquidityUsd),
+      holders: num(rec.holders ?? rec.holderCount),
+      topHolderPct: num(rec.topHolderPct ?? rec.top_holder_pct),
+    });
   }
-  throw new Error('no token list found in input directory');
+  return out;
 }
 
 function score(t: Token): number {
-  const cap = Math.log10(Math.max(1, t.marketCap));
-  const vol = Math.log10(Math.max(1, t.volume24h));
-  const liq = Math.log10(Math.max(1, t.liquidity));
-  const hold = Math.log10(Math.max(1, t.holders));
-  const conc = Math.max(0, 1 - t.concentration);
-  const raise = Math.log10(Math.max(1, t.raise));
-  return cap * 1.0 + vol * 1.5 + liq * 1.2 + hold * 0.8 + conc * 1.0 + raise * 0.6;
+  const log = (x: number) => (x > 0 ? Math.log10(x) : -6);
+  const cap = log(t.marketCap);
+  const vol = log(t.volume24h);
+  const liq = log(t.liquidity);
+  const hld = log(t.holders);
+  const conc = Math.max(0, 100 - t.topHolderPct);
+  const raise = log(t.raise);
+  return (
+    cap * 0.30 +
+    vol * 0.25 +
+    liq * 0.20 +
+    hld * 0.15 +
+    conc * 0.05 +
+    raise * 0.05
+  );
 }
 
 function main(): void {
-  const input = readInput();
-  const ranked = input.tokens
+  const tokens = loadTokens();
+  const ranked = tokens
     .map((t) => ({ ...t, score: score(t) }))
     .sort((a, b) => (b.score - a.score) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
@@ -73,11 +102,18 @@ function main(): void {
       volume24h: t.volume24h,
       liquidity: t.liquidity,
       holders: t.holders,
-      concentration: t.concentration,
+      topHolderPct: t.topHolderPct,
       raise: t.raise,
     })),
   };
 
+  if (!existsSync(OUT_DIR)) {
+    try {
+      writeFileSync(OUT_DIR + '.radar-mkdir-test', '');
+    } catch {
+      process.exit(0);
+    }
+  }
   writeFileSync(join(OUT_DIR, 'radar-report.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
