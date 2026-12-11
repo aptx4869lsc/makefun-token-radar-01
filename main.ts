@@ -89,3 +89,4 @@ const dossier = buildDossier({
   data_path: join(out, 'data.js'),
 });
 writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier, null, 2)}\n`);
+// revised in build pass 2: tightened output
