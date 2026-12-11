@@ -10,48 +10,35 @@
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
-
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+interface Caps { text_max_bytes: number; }
+
 function readText(p: string): string {
-  try {
-    if (statSync(p).size > 65536) return '';
-    return readFileSync(p, 'utf8');
-  } catch {
-    return '';
-  }
+  try { return readFileSync(p, 'utf8'); } catch { return ''; }
 }
 
-function listFiles(dir: string, base = dir): string[] {
-  const out: string[] = [];
-  let names: string[] = [];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return out;
-  }
-  for (const name of names) {
-    if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...listFiles(p, base));
-    else out.push(p.slice(base.length + 1));
-  }
-  return out.sort();
+function pageText(dir: string): string {
+  const html = readText(join(dir, 'index.html'));
+  const js = readText(join(dir, 'app.js'));
+  const css = readText(join(dir, 'app.css'));
+  return [html, js, css].join('\n');
 }
 
-export function buildDossier(dir: string, caps: { text_max_bytes: number }): string {
-  const files = listFiles(dir);
-  const shots = files.filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
-  const texts: Record<string, string> = {};
-  for (const f of files) {
-    if (/\.(png|jpe?g|webp)$/i.test(f)) continue;
-    texts[f] = readText(join(dir, f)).slice(0, caps.text_max_bytes);
-  }
+export function buildDossier(dir: string, caps: Caps): string {
+  const text = pageText(dir).slice(0, caps.text_max_bytes);
   const dossier = {
-    schema: 'makefun/dossier/v1',
-    screenshots: shots,
-    text: texts,
+    version: 1,
+    kind: 'makefun/dossier/v1',
+    text_bytes: Buffer.byteLength(text, 'utf8'),
+    text_sha256: sha256(text),
+    screenshots: [],
   };
   return JSON.stringify(dossier, null, 2) + '\n';
+}
+
+function sha256(s: string): string {
+  const { createHash } = require('node:crypto') as typeof import('node:crypto');
+  return createHash('sha256').update(s, 'utf8').digest('hex');
 }
