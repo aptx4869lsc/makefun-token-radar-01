@@ -11,66 +11,55 @@
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true">◎</span>
+    <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">What a pre-token protocol's record is worth today, and what to farm before it prints.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="field">
-      <span>Filter</span>
-      <select id="filter-category">
-        <option value="all">All categories</option>
-      </select>
+    <label class="search">
+      <span class="sr-only">Filter protocols</span>
+      <input id="filter" type="search" placeholder="Filter by name or slug" autocomplete="off">
     </label>
-    <label class="field">
-      <span>Watchlist only</span>
-      <input id="filter-watch" type="checkbox">
-    </label>
-    <label class="field">
-      <span>Min value</span>
-      <input id="filter-min" type="number" min="0" step="1000" value="0">
-    </label>
-    <button id="reset" type="button">Reset</button>
+    <select id="category" aria-label="Filter by category">
+      <option value="">All categories</option>
+    </select>
+    <button id="sort-toggle" type="button" aria-pressed="false">Value: high to low</button>
   </div>
 </header>
 
-<section class="stats" id="stats" aria-label="Board summary"></section>
+<section class="summary" aria-labelledby="summary-h">
+  <h2 id="summary-h">The board at a glance</h2>
+  <ul class="stats">
+    <li><span id="stat-count">0</span><label>protocols ranked</label></li>
+    <li><span id="stat-value">0</span><label>implied value, USD</label></li>
+    <li><span id="stat-watch">0</span><label>on the watchlist</label></li>
+    <li><span id="stat-median">0</span><label>median implied value</label></li>
+  </ul>
+  <p class="note">
+    The board scores each protocol's record as it stands today. It does not guess
+    whether or when a token is issued; the implied value is this entry's own claim,
+    not one make.fun makes.
+  </p>
+</section>
 
-<main id="board" class="board">
-  <table class="rank">
-    <caption class="sr-only">Protocols ranked by implied value</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="num">Rank</th>
-        <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col" class="num">TVL</th>
-        <th scope="col" class="num">Implied value</th>
-        <th scope="col" class="num">Farm steps</th>
-        <th scope="col">Status</th>
-      </tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+<main id="board" class="board" aria-label="Ranked protocols">
+  <p class="empty" id="empty" hidden>No protocol matches that filter.</p>
+  <ol class="rows" id="rows"></ol>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+<aside class="drawer" id="drawer" hidden aria-labelledby="drawer-title">
   <div class="drawer-head">
-    <h2 id="drawer-title">Protocol</h2>
-    <button id="drawer-close" type="button" aria-label="Close">×</button>
+    <h2 id="drawer-title">Protocol detail</h2>
+    <button id="drawer-close" type="button" aria-label="Close detail">Close</button>
   </div>
-  <dl class="facts" id="drawer-facts"></dl>
-  <h3>Farm plan</h3>
-  <ol class="plan" id="drawer-plan"></ol>
-  <p class="disclaimer" id="drawer-note"></p>
+  <div class="drawer-body" id="drawer-body"></div>
 </aside>
 
 <footer class="foot">
-  <p>Implied value is this board's own claim from the sealed snapshot; it is not a prediction of an airdrop or a listing.</p>
-  <p class="model" id="model-note"></p>
+  <p>Static dashboard, no framework and no network. Reads <code>data.js</code> beside this page.</p>
+  <p class="model">Model: TVL, age, category and watchlist weight into implied value; farm steps follow the record.</p>
 </footer>
 
 <script src="data.js"></script>
