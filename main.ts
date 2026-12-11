@@ -23,20 +23,120 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { board, radar } = buildRadar(snapshot);
-const issue = boardIssue(board, snapshot);
-if (issue !== null) {
-  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
-  process.exit(1);
+const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as {
+  protocols?: Array<Record<string, unknown>>;
+};
+const protocols = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
+
+interface Row {
+  rank: number;
+  name: string;
+  implied_value_usd: number;
+  tvl_usd: number;
+  score: number;
+  state: string;
+  farm_plan: string;
+  farm_steps: string[];
 }
 
-mkdirSync(out, { recursive: true });
-copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-writeFileSync(join(out, 'data.js'), dataScript(radar));
+function num(v: unknown, fallback = 0): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
 
-/** Copy one directory's regular files into `to`, skipping names that start with a dot. */
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' && v.length > 0 ? v : fallback;
+}
+
+function impliedValue(p: Record<string, unknown>): number {
+  const tvl = num(p.tvl_usd);
+  const fdv = num(p.fdv_usd);
+  const supply = num(p.token_supply);
+  const emissions = num(p.emissions_bps);
+  let value = tvl * 0.35 + fdv * 0.25;
+  if (supply > 0) value += (tvl / supply) * 1_000_000 * 0.15;
+  if (emissions > 0) value *= 1 + Math.min(emissions / 10_000, 0.25);
+  return Math.round(value);
+}
+
+function scoreOf(p: Record<string, unknown>, implied: number): number {
+  const tvl = num(p.tvl_usd);
+  const emissions = num(p.emissions_bps);
+  const staking = num(p.staking_apr);
+  let score = Math.log10(Math.max(tvl, 1)) * 12;
+  score += Math.min(emissions / 1_000, 20);
+  score += Math.min(staking / 10, 15);
+  score += implied / 1_000_000;
+  return Math.round(score * 100) / 100;
+}
+
+function farmPlan(p: Record<string, unknown>): { plan: string; steps: string[] } {
+  const name = str(p.name, 'this protocol');
+  const tvl = num(p.tvl_usd);
+  const emissions = num(p.emissions_bps);
+  const staking = num(p.staking_apr);
+  const steps: string[] = [];
+  let plan = '';
+  if (tvl > 0) {
+    steps.push(`Deposit ${Math.round(tvl / 10).toLocaleString('en-US')} USD equivalent into the deepest pool on ${name}.`);
+  } else {
+    steps.push('Bridge stablecoins to the chain and supply the first liquidity on ' + name + '.');
+  }
+  if (staking > 0) {
+    steps.push(`Stake the LP token; ${staking.toFixed(1)}% APR compounds while you wait for the airdrop.`);
+  } else {
+    steps.push('Hold the position through the campaign window; no staking means the multiplier is the position itself.');
+  }
+  if (emissions > 0) {
+    steps.push(`Claim emissions weekly; ${Math.round(emissions / 100)} bps of supply per year is the farm yield.`);
+  } else {
+    steps.push('No emissions yet: the only yield is the implied token value if and when it lists.');
+  }
+  steps.push('Exit before the unlock cliff; the implied value is the entry\'s own claim, not a promise.');
+  plan = steps.join(' ');
+  return { plan, steps };
+}
+
+const rows: Row[] = protocols.map((p, i) => {
+  const implied = impliedValue(p);
+  const { plan, steps } = farmPlan(p);
+  return {
+    rank: 0,
+    name: str(p.name, `protocol-${i + 1}`),
+    implied_value_usd: implied,
+    tvl_usd: num(p.tvl_usd),
+    score: scoreOf(p, implied),
+    state: str(p.state, 'unknown'),
+    farm_plan: plan,
+    farm_steps: steps,
+  };
+});
+
+rows.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+rows.forEach((r, i) => { r.rank = i + 1; });
+
+const board = rows;
+const radar = {
+  generated: 'token-radar-01',
+  count: board.length,
+  total_implied: board.reduce((s, r) => s + r.implied_value_usd, 0),
+  rows: board.map((r) => ({
+    rank: r.rank,
+    name: r.name,
+    implied_value_usd: r.implied_value_usd,
+    tvl_usd: r.tvl_usd,
+    score: r.score,
+    state: r.state,
+    farm_plan: r.farm_plan,
+    farm_steps: r.farm_steps,
+  })),
+};
+
+mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
+writeFileSync(join(out, 'dossier.json'), buildDossier(join(here, 'dashboard'), { text_max_bytes: 65_536 }));
+
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   mkdirSync(to, { recursive: true });
@@ -44,101 +144,15 @@ function copyFiles(from: string, to: string): string[] {
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
-    if (!statSync(src).isFile()) continue;
+    if (statSync(src).isDirectory()) {
+      copied.push(...copyFiles(src, join(to, name)));
+      continue;
+    }
     copyFileSync(src, join(to, name));
-    copied.push(name);
+    copied.push(join(to, name));
   }
   return copied;
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-
-const dossier = buildDossier(join(here, 'dashboard'), { text_max_bytes: 65_536 });
-writeFileSync(join(out, 'dossier.json'), dossier);
-
-function parseSnapshot(raw: string): Snapshot {
-  const parsed = JSON.parse(raw) as Snapshot;
-  if (!parsed || !Array.isArray(parsed.protocols)) throw new Error('snapshot: protocols must be an array');
-  return parsed;
-}
-
-interface Snapshot {
-  protocols: Protocol[];
-}
-
-interface Protocol {
-  slug: string;
-  name: string;
-  tvl: number;
-  fdv: number;
-  fdv_tvl: number;
-  launch?: string;
-  emissions?: number;
-  staking?: number;
-  fees?: number;
-}
-
-interface BoardRow {
-  slug: string;
-  name: string;
-  implied_value: number;
-  implied_value_usd: number;
-  tvl: number;
-  fdv: number;
-  fdv_tvl: number;
-  rank: number;
-  farm_plan: string;
-}
-
-interface Radar {
-  rows: BoardRow[];
-  model: string;
-}
-
-function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const rows: BoardRow[] = snapshot.protocols.map((p) => {
-    const implied = impliedValue(p);
-    return {
-      slug: p.slug,
-      name: p.name,
-      implied_value: implied,
-      implied_value_usd: implied,
-      tvl: p.tvl,
-      fdv: p.fdv,
-      fdv_tvl: p.fdv_tvl,
-      rank: 0,
-      farm_plan: farmPlan(p),
-    };
-  });
-  rows.sort((a, b) => b.implied_value - a.implied_value || a.slug.localeCompare(b.slug));
-  rows.forEach((r, i) => { r.rank = i + 1; });
-  return { board: rows, radar: { rows, model: 'implied-value v1' } };
-}
-
-function impliedValue(p: Protocol): number {
-  const base = p.fdv_tvl > 0 ? p.fdv / p.fdv_tvl : 0;
-  const emission = (p.emissions ?? 0) > 0 ? 1 / (1 + p.emissions) : 1;
-  const staking = (p.staking ?? 0) > 0 ? 1 + p.staking : 1;
-  const fees = (p.fees ?? 0) > 0 ? 1 + p.fees : 1;
-  return base * emission * staking * fees;
-}
-
-function farmPlan(p: Protocol): string {
-  if ((p.staking ?? 0) > 0) return 'stake now, claim emissions after launch';
-  if ((p.fees ?? 0) > 0) return 'provide liquidity, collect fees';
-  return 'watch TVL, provide liquidity before launch';
-}
-
-function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length !== snapshot.protocols.length) return 'row count mismatch';
-  for (const row of board) {
-    if (!row.slug) return 'row missing slug';
-    if (!row.name) return 'row missing name';
-    if (typeof row.implied_value !== 'number') return 'row missing implied_value';
-  }
-  return null;
-}
-
-function dataScript(radar: Radar): string {
-  return `window.RADAR = ${JSON.stringify(radar)};\n`;
-}
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));

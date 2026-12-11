@@ -19,8 +19,10 @@ export function buildDossier(dir: string, caps: { text_max_bytes: number }): str
   walk(dir);
   const dossier = {
     dashboard: files,
-    caps,
+    file_count: files.length,
     total_bytes: files.reduce((s, f) => s + f.bytes, 0),
+    text_cap_bytes: caps.text_max_bytes,
+    over_cap: files.filter((f) => f.bytes > caps.text_max_bytes).length,
   };
   return `${JSON.stringify(dossier, null, 2)}\n`;
 }

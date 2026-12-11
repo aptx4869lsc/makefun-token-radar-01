@@ -14,21 +14,19 @@
     return n;
   }
 
-  function money(v) { return usd.format(Math.round(v)); }
-
   var main = document.getElementById('board');
   main.setAttribute('aria-busy', 'false');
+  main.appendChild(el('h1', null, 'Token Radar'));
+  main.appendChild(el('p', { class: 'lede' }, 'Pre-token protocols ranked by implied value if the record stayed as it is.'));
 
-  var h1 = el('h1', null, 'Token launch radar');
-  var sub = el('p', { class: 'sub' }, 'Pre-token protocols ranked by implied value if the record stayed as it is.');
-  main.appendChild(h1);
-  main.appendChild(sub);
+  var maxScore = 1;
+  DATA.rows.forEach(function (r) { if (r.score > maxScore) maxScore = r.score; });
 
   var table = el('table', null);
   var thead = el('thead', null);
   var headRow = el('tr', null);
-  [['#', 'rank'], ['Protocol', 'name'], ['Implied', 'implied_value_usd'], ['TVL', 'tvl'], ['FDV/TVL', 'fdv_tvl'], ['Plan', 'farm_plan']].forEach(function (c) {
-    headRow.appendChild(el('th', null, c[0]));
+  ['#', 'Protocol', 'State', 'Implied', 'TVL', 'Score', 'Farm plan'].forEach(function (t) {
+    headRow.appendChild(el('th', null, t));
   });
   thead.appendChild(headRow);
   table.appendChild(thead);
@@ -36,20 +34,36 @@
   var tbody = el('tbody', null);
   DATA.rows.forEach(function (r) {
     var tr = el('tr', null);
-    tr.appendChild(el('td', { class: 'num' }, String(r.rank)));
-    tr.appendChild(el('td', null, r.name));
-    tr.appendChild(el('td', { class: 'num pos' }, money(r.implied_value_usd)));
-    tr.appendChild(el('td', { class: 'num' }, money(r.tvl)));
-    tr.appendChild(el('td', { class: 'num' }, num.format(r.fdv_tvl)));
-    tr.appendChild(el('td', null, r.farm_plan));
+    tr.appendChild(el('td', { class: 'num rank' }, String(r.rank)));
+    tr.appendChild(el('td', { class: 'name' }, r.name));
+    tr.appendChild(el('td', { class: 'state' }, r.state));
+    tr.appendChild(el('td', { class: 'num' }, usd.format(r.implied_value_usd)));
+    tr.appendChild(el('td', { class: 'num' }, usd.format(r.tvl_usd)));
+    var scoreCell = el('td', { class: 'num' }, r.score.toFixed(2));
+    var bar = el('div', { class: 'bar' });
+    bar.appendChild(el('i', null));
+    bar.firstChild.style.width = Math.round((r.score / maxScore) * 100) + '%';
+    scoreCell.appendChild(bar);
+    tr.appendChild(scoreCell);
+    var farmCell = el('td', { class: 'farm' });
+    farmCell.appendChild(el('div', null, r.farm_plan));
+    var ol = el('ol', { class: 'steps' });
+    (r.farm_steps || []).forEach(function (s) { ol.appendChild(el('li', null, s)); });
+    farmCell.appendChild(ol);
+    tr.appendChild(farmCell);
     tbody.appendChild(tr);
   });
   table.appendChild(tbody);
   main.appendChild(table);
 
   var model = document.getElementById('model');
-  if (model) {
-    model.appendChild(el('h2', null, 'Model'));
-    model.appendChild(el('p', null, DATA.model || 'implied-value v1'));
-  }
+  var panel = el('div', { class: 'panel' });
+  panel.appendChild(el('h2', null, 'Model'));
+  var dl = el('dl', null);
+  [['Protocols', DATA.count], ['Total implied', usd.format(DATA.total_implied)], ['Implied value', 'tvl x 0.35 + fdv x 0.25 + supply ratio x 0.15, emissions up to +25%'], ['Score', 'log10(TVL) x 12 + emissions + staking + implied / 1e6'], ['Farm plan', 'deposit, stake, claim, exit before the unlock cliff']].forEach(function (kv) {
+    dl.appendChild(el('dt', null, kv[0]));
+    dl.appendChild(el('dd', null, String(kv[1])));
+  });
+  panel.appendChild(dl);
+  model.appendChild(panel);
 })();
