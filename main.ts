@@ -10,102 +10,75 @@ interface Token {
   chain: string;
   launchTime: string;
   raise: number;
-  raisedUSD: number;
   marketCap: number;
   volume24h: number;
+  liquidity: number;
   holders: number;
-  liquidityUSD: number;
-  topHoldersPct: number;
-  socials: { twitter?: string; telegram?: string; website?: string };
-  description?: string;
+  concentration: number;
 }
 
-function num(v: unknown): number {
-  if (typeof v === 'number') return v;
-  if (typeof v === 'string') {
-    const n = Number(v);
-    if (Number.isFinite(n)) return n;
-  }
-  return NaN;
+interface Input {
+  tokens: Token[];
 }
 
-function readJsonSafe(file: string): unknown {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
+function readJson(path: string): any {
+  return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function readInput(): Token[] {
-  const files = existsSync(IN_DIR) ? readdirSync(IN_DIR).filter(f => f.endsWith('.json')) : [];
-  const tokens: Token[] = [];
-  for (const f of files) {
-    const data = readJsonSafe(join(IN_DIR, f));
-    if (!data) continue;
-    const arr = Array.isArray(data) ? data : [data];
-    for (const item of arr) {
-      if (item && typeof item === 'object') tokens.push(item as Token);
+function readInput(): Input {
+  const names = ['tokens.json', 'input.json', 'data.json'];
+  for (const name of names) {
+    const p = join(IN_DIR, name);
+    if (existsSync(p)) {
+      const data = readJson(p);
+      if (data && Array.isArray(data.tokens)) return data as Input;
     }
   }
-  return tokens;
+  for (const entry of readdirSync(IN_DIR)) {
+    if (entry.endsWith('.json')) {
+      const data = readJson(join(IN_DIR, entry));
+      if (data && Array.isArray(data.tokens)) return data as Input;
+    }
+  }
+  throw new Error('no token list found in input directory');
 }
 
 function score(t: Token): number {
-  const mc = num(t.marketCap);
-  const v24 = num(t.volume24h);
-  const liq = num(t.liquidityUSD);
-  const holders = num(t.holders);
-  const top = num(t.topHoldersPct);
-  const raised = num(t.raisedUSD);
-  const mcScore = mc > 0 ? Math.min(40, Math.log10(mc + 1) * 4) : 0;
-  const volScore = v24 > 0 ? Math.min(25, Math.log10(v24 + 1) * 5) : 0;
-  const liqScore = liq > 0 ? Math.min(20, Math.log10(liq + 1) * 4) : 0;
-  const holderScore = holders > 0 ? Math.min(10, Math.log10(holders + 1) * 2) : 0;
-  const topScore = top > 0 ? Math.max(0, 10 - top / 10) : 5;
-  const raisedScore = raised > 0 ? Math.min(5, Math.log10(raised + 1)) : 0;
-  return Math.round((mcScore + volScore + liqScore + holderScore + topScore + raisedScore) * 100) / 100;
-}
-
-function risk(t: Token): string {
-  const top = num(t.topHoldersPct);
-  const liq = num(t.liquidityUSD);
-  const v24 = num(t.volume24h);
-  const mc = num(t.marketCap);
-  if (top > 80 || (liq > 0 && mc / liq > 50)) return 'high';
-  if (top > 60 || (v24 > 0 && mc / v24 > 100)) return 'medium';
-  return 'low';
+  const cap = Math.log10(Math.max(1, t.marketCap));
+  const vol = Math.log10(Math.max(1, t.volume24h));
+  const liq = Math.log10(Math.max(1, t.liquidity));
+  const hold = Math.log10(Math.max(1, t.holders));
+  const conc = Math.max(0, 1 - t.concentration);
+  const raise = Math.log10(Math.max(1, t.raise));
+  return cap * 1.0 + vol * 1.5 + liq * 1.2 + hold * 0.8 + conc * 1.0 + raise * 0.6;
 }
 
 function main(): void {
-  const tokens = readInput();
-  const ranked = tokens
-    .map(t => ({ ...t, score: score(t), risk: risk(t) }))
-    .sort((a, b) => b.score - a.score);
+  const input = readInput();
+  const ranked = input.tokens
+    .map((t) => ({ ...t, score: score(t) }))
+    .sort((a, b) => (b.score - a.score) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
   const report = {
-    generatedAt: 'deterministic',
-    total: ranked.length,
+    generated: 'token-launch-radar',
+    count: ranked.length,
     tokens: ranked.map((t, i) => ({
       rank: i + 1,
-      name: String(t.name ?? ''),
-      symbol: String(t.symbol ?? ''),
-      chain: String(t.chain ?? ''),
-      score: t.score,
-      risk: t.risk,
-      launchTime: String(t.launchTime ?? ''),
-      raisedUSD: num(t.raisedUSD),
-      marketCap: num(t.marketCap),
-      volume24h: num(t.volume24h),
-      holders: num(t.holders),
-      liquidityUSD: num(t.liquidityUSD),
-      topHoldersPct: num(t.topHoldersPct),
+      name: t.name,
+      symbol: t.symbol,
+      chain: t.chain,
+      launchTime: t.launchTime,
+      score: Math.round(t.score * 1000) / 1000,
+      marketCap: t.marketCap,
+      volume24h: t.volume24h,
+      liquidity: t.liquidity,
+      holders: t.holders,
+      concentration: t.concentration,
+      raise: t.raise,
     })),
   };
-  try {
-    writeFileSync(join(OUT_DIR, 'radar-report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
-  } catch {
-    // /output may not exist in some environments; report still computed
-  }
+
+  writeFileSync(join(OUT_DIR, 'radar-report.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
 main();
