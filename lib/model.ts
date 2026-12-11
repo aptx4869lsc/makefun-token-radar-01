@@ -11,74 +11,75 @@ interface Protocol {
   category: string;
   tvl_usd: number;
   fee_bps: number;
-  emissions?: number;
-  holders?: number;
-  age_days?: number;
-  tokens_issued?: boolean;
+  apr_pct: number;
+  tvl_change_7d_pct: number;
+  age_days: number;
+  has_token: boolean;
+  [k: string]: unknown;
 }
 
-const CATS = new Set(['lending', 'dex', 'bridge', 'liquid-staking', 'restaking', 'yield', 'other']);
-
-function num(v: unknown, d = 0): number {
-  const n = typeof v === 'number' ? v : parseFloat(String(v));
-  return Number.isFinite(n) ? n : d;
+function num(v: unknown, fallback = 0): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : fallback;
 }
 
-function str(v: unknown, d = ''): string {
-  return typeof v === 'string' && v.trim() ? v.trim() : d;
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' && v.length ? v : fallback;
+}
+
+function clamp01(n: number): number {
+  return Math.max(0, Math.min(1, n));
+}
+
+function log1p(n: number): number {
+  return Math.log1p(Math.max(0, n));
 }
 
 export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
-  if (!data || typeof data !== 'object') throw new Error('snapshot: not an object');
-  return data;
+  const parsed = JSON.parse(raw) as Snapshot;
+  if (!parsed || typeof parsed !== 'object') throw new Error('snapshot is not an object');
+  return parsed;
 }
 
-function pickProtocols(snap: Snapshot): Protocol[] {
-  const list = Array.isArray(snap.protocols) ? snap.protocols : [];
-  const out: Protocol[] = [];
-  for (const p of list) {
-    if (!p || typeof p !== 'object') continue;
-    const slug = str((p as any).slug);
-    if (!slug) continue;
-    out.push({
-      slug,
-      name: str((p as any).name, slug),
-      category: str((p as any).category, 'other'),
-      tvl_usd: num((p as any).tvl_usd),
-      fee_bps: num((p as any).fee_bps),
-      emissions: num((p as any).emissions),
-      holders: num((p as any).holders),
-      age_days: num((p as any).age_days),
-      tokens_issued: Boolean((p as any).tokens_issued),
-    });
-  }
-  return out;
+function protocolsOf(snapshot: Snapshot): Protocol[] {
+  const list = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
+  return list.filter((p): p is Protocol => !!p && typeof p === 'object' && !num(p.has_token, 0));
 }
 
-/**
- * Implied value: what a token would be worth if the protocol's record stayed as it is.
- * tvl * (1 + fee_bps/10000) * (1 + emissions/1e6) * (1 + holders/1e5) * (1 + age_days/3650)
- * then discounted by category risk and capped so no single row dominates.
- */
-function impliedValue(p: Protocol): number {
-  const risk = CATS.has(p.category) ? 1 : 0.6;
-  const base = p.tvl_usd * (1 + p.fee_bps / 10000) * (1 + p.emissions / 1e6) * (1 + p.holders / 1e5) * (1 + p.age_days / 3650);
-  return base * risk;
+function watchlistOf(snapshot: Snapshot): Set<string> {
+  const raw = snapshot.watchlist;
+  const set = new Set<string>();
+  if (Array.isArray(raw)) raw.forEach((s) => set.add(str(s)));
+  else if (raw && typeof raw === 'object') Object.keys(raw).forEach((k) => set.add(k));
+  return set;
 }
 
-/** Farm plan: what a reader should do before or after a token is issued. */
-function farmPlan(p: Protocol): string {
-  if (p.tokens_issued) {
-    return `Already live: stake ${p.name} LP, compound fees weekly, exit before emissions halve.`;
-  }
-  if (p.fee_bps >= 50) {
-    return `Pre-launch: farm ${p.name} fees now, claim the airdrop when it lists, dump the first week.`;
-  }
-  if (p.tvl_usd >= 100_000_000) {
-    return `Pre-launch: deposit stable TVL into ${p.name}, qualify for the token, hedge with perps.`;
-  }
-  return `Pre-launch: small position in ${p.name}, watch the fee switch, exit on the announcement.`;
+// Implied value: a claim about what the record is worth if a token is issued.
+// tvl anchors the floor, fees compound it, momentum and age tilt the multiple.
+export function impliedValue(p: Protocol): number {
+  const tvl = Math.max(1, p.tvl_usd);
+  const fee = clamp01(p.fee_bps / 1000);
+  const apr = clamp01(p.apr_pct / 100);
+  const momentum = clamp01(p.tvl_change_7d_pct / 100);
+  const age = clamp01(p.age_days / 365);
+  const multiple = 1 + 0.35 * fee + 0.25 * apr + 0.4 * momentum + 0.1 * age;
+  return Math.round(tvl * multiple);
+}
+
+export function scoreProtocol(p: Protocol, watched: boolean): number {
+  const value = impliedValue(p);
+  const watchedBoost = watched ? 1.05 : 1;
+  return Math.round(value * watchedBoost);
+}
+
+export function farmPlan(p: Protocol): string {
+  const tvl = num(p.tvl_usd);
+  const apr = num(p.apr_pct);
+  const momentum = num(p.tvl_change_7d_pct);
+  if (tvl < 1_000_000) return `Small base: deposit before the crowd finds ${p.name}, harvest the low-fee window.`;
+  if (momentum < -10) return `Bleeding TVL: wait for the outflow to flatten, then farm the rebound.`;
+  if (apr >= 10) return `Fat APY: compound weekly, take profit at the first fee-raise rumor.`;
+  return `Steady engine: stake now, add on dips, exit before any airdrop snapshot.`;
 }
 
 export interface BoardRow {
@@ -88,37 +89,40 @@ export interface BoardRow {
   tvl_usd: number;
   implied_value_usd: number;
   score: number;
+  watched: boolean;
   farm_plan: string;
 }
 
-export function buildRadar(snap: Snapshot): { board: BoardRow[]; radar: { generated: string; rows: BoardRow[] } } {
-  const protos = pickProtocols(snap);
-  const rows: BoardRow[] = protos.map((p) => {
-    const implied = impliedValue(p);
+export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: { rows: BoardRow[]; watched: string[] } } {
+  const watched = watchlistOf(snapshot);
+  const rows = protocolsOf(snapshot).map((p) => {
+    const isWatched = watched.has(p.slug) || watched.has(p.name);
     return {
-      slug: p.slug,
-      name: p.name,
-      category: p.category,
-      tvl_usd: p.tvl_usd,
-      implied_value_usd: Math.round(implied),
-      score: Math.round(implied * 100) / 100,
+      slug: str(p.slug),
+      name: str(p.name, p.slug),
+      category: str(p.category, 'other'),
+      tvl_usd: num(p.tvl_usd),
+      implied_value_usd: impliedValue(p),
+      score: scoreProtocol(p, isWatched),
+      watched: isWatched,
       farm_plan: farmPlan(p),
     };
   });
-  rows.sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
-  return { board: rows, radar: { generated: 'token-radar-01', rows } };
+  rows.sort((a, b) => (a.score === b.score ? a.slug.localeCompare(b.slug) : b.score - a.score));
+  return { board: rows, radar: { rows, watched: [...watched] } };
 }
 
-export function boardIssue(board: BoardRow[], snap: Snapshot): string | null {
-  if (!Array.isArray(board) || board.length === 0) return 'empty board';
-  for (const r of board) {
-    if (!r.slug || !r.name || !r.category) return `row missing fields: ${r.slug}`;
-    if (!Number.isFinite(r.implied_value_usd)) return `non-finite value: ${r.slug}`;
+export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (!board.length) return 'the board is empty';
+  for (const row of board) {
+    if (!row.slug || !row.name) return 'a row is missing slug or name';
+    if (!Number.isFinite(row.score) || row.score < 0) return `row ${row.slug} has a bad score`;
+    if (!row.farm_plan) return `row ${row.slug} has no farm plan`;
   }
-  if (board.length > 500) return 'board too large';
+  if (board.some((r, i) => i && r.score > board[i - 1]!.score)) return 'board is not sorted by score';
   return null;
 }
 
-export function dataScript(radar: { generated: string; rows: BoardRow[] }): string {
+export function dataScript(radar: { rows: BoardRow[]; watched: string[] }): string {
   return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }

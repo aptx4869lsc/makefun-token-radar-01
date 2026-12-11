@@ -13,51 +13,29 @@ export interface Dossier {
   caps: DossierCaps;
 }
 
-export function buildDossier(args: {
-  here: string;
-  out: string;
-  board: unknown[];
-  radar: unknown;
-  snapshot: unknown;
-  textMaxBytes: number;
-  screenshotCaps: { max: number; max_bytes: number };
-  imageName: RegExp;
-}): Dossier {
-  const { here, out, board, radar, snapshot, textMaxBytes, screenshotCaps, imageName } = args;
-  const screenshots: string[] = [];
-  const textParts: string[] = [];
-
-  const read = (p: string): string => {
-    try {
-      return readFileSync(p, 'utf8');
-    } catch {
-      return '';
-    }
+export function buildDossier(ctx: { here: string; out: string; board: unknown[]; radar: unknown; snapshot: unknown }): Dossier {
+  const caps: DossierCaps = {
+    text_max_bytes: 65_536,
+    screenshot_caps: { max: 4, max_bytes: 524_288 },
+    image_name: /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/,
   };
-
-  const dashDir = `${here}/dashboard`;
-  const dashFiles = ['index.html', 'app.css', 'app.js'];
-  for (const f of dashFiles) {
-    const c = read(`${dashDir}/${f}`);
-    if (c) {
-      textParts.push(`--- dashboard/${f} ---\n${c}`);
-      screenshots.push(`dashboard/${f}`);
-    }
-  }
-
-  const top = read(`${out}/board.json`);
-  if (top) textParts.push(`--- board.json ---\n${top}`);
-
-  const text = textParts.join('\n');
-  const textBytes = Buffer.byteLength(text, 'utf8');
-
+  const text = [
+    '# Token launch radar',
+    '',
+    'A pre-token protocol board: implied value if the record stays as it is,',
+    'and a farm plan for each row. The board is the entry's own claim.',
+    '',
+    `Protocols scored: ${ctx.board.length}`,
+    '',
+    ...(ctx.board as { name: string; implied_value_usd: number; farm_plan: string }[]).slice(0, 12).map(
+      (r) => `- ${r.name}: $${r.implied_value_usd.toLocaleString('en-US')} — ${r.farm_plan}`,
+    ),
+  ].join('\n');
   return {
     schema: 'makefun/dossier/v1',
-    screenshots,
+    screenshots: [],
     text,
-    text_bytes: textBytes,
-    caps: { text_max_bytes: textMaxBytes, screenshot_caps: screenshotCaps, image_name: imageName.source },
+    text_bytes: Buffer.byteLength(text, 'utf8'),
+    caps,
   };
 }
-
-import { readFileSync } from 'node:fs';

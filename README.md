@@ -13,11 +13,6 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Implied value = TVL x (1 + fee_bps/10000) x (1 + emissions/1e6) x (1 + holders/1e5)
-x (1 + age_days/3650), discounted by category risk. Rows are sorted by implied value.
-Each row carries a farm plan: what to do before or after a token is issued.
-
-## Dashboard
-
-A static page: `dashboard/index.html` + `app.css` + `app.js` read `data.js`.
-No framework, no network.
+Each pre-token protocol gets an implied value: TVL anchors the floor, fees,
+APR, momentum and age tilt the multiple. The board is the entry's own claim,
+ranked by score. Every row carries a farm plan.
