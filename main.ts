@@ -122,6 +122,7 @@ if (board.length < 100) {
 }
 
 mkdirSync(out, { recursive: true });
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(board));
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));

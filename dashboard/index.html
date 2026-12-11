@@ -3,84 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token launch radar &mdash; pre-token protocols ranked by implied value</title>
-<meta name="description" content="A ranked board of pre-token protocols: what each record is worth if it stayed as it is, and what a reader should do to farm it before or after a token is issued.">
+<title>Token Radar: pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#board">Skip to the ranked board</a>
-
-<header class="topbar">
-  <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
-    <div>
-      <h1>Token launch radar</h1>
-      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
-    </div>
-  </div>
-  <div class="controls">
-    <label class="search">
-      <span class="sr-only">Filter protocols by name</span>
-      <input id="q" type="search" placeholder="Filter by name or slug" autocomplete="off">
-    </label>
-    <label class="select">
-      <span class="sr-only">Filter by category</span>
-      <select id="cat"><option value="">All categories</option></select>
-    </label>
-    <button id="reset" type="button" class="ghost">Reset</button>
-  </div>
-</header>
-
-<section class="model" aria-labelledby="model-h">
-  <h2 id="model-h">How the board is scored</h2>
-  <p>
-    Every protocol in the sealed snapshot is scored on the strength of its record:
-    total value locked carries most of the weight, age and category modulate it,
-    and a protocol nobody watches is worth less than the same value watched by many.
-    The implied value is this board&rsquo;s own claim about what the record is worth
-    if it stayed as it is &mdash; not a prediction of whether or when a token is issued.
-  </p>
-  <ul class="legend">
-    <li><strong>Implied value</strong> &mdash; a positive integer in USD, strictly decreasing down the board.</li>
-    <li><strong>Farm plan</strong> &mdash; three to twelve concrete steps a reader can run before or after a token is issued.</li>
-    <li><strong>Watchlist</strong> &mdash; the protocols the snapshot flags; every one of them appears on the board.</li>
-  </ul>
-</section>
-
-<main id="board" class="board" aria-label="Ranked protocols">
-  <table class="rank">
-    <caption class="sr-only">Pre-token protocols ranked by implied value, highest first</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="c-rank">#</th>
-        <th scope="col">Protocol</th>
-        <th scope="col" class="c-cat">Category</th>
-        <th scope="col" class="c-val">Implied value</th>
-        <th scope="col" class="c-tvl">TVL</th>
-        <th scope="col" class="c-age">Age</th>
-        <th scope="col" class="c-watch">Watchlist</th>
-      </tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
-  <p id="empty" class="empty" hidden>No protocol matches that filter.</p>
-</main>
-
-<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-h">
-  <div class="drawer-head">
-    <h2 id="drawer-h"></h2>
-    <button id="drawer-close" type="button" class="ghost" aria-label="Close details">&times;</button>
-  </div>
-  <dl class="facts" id="drawer-facts"></dl>
-  <h3>Farm plan</h3>
-  <ol class="steps" id="drawer-steps"></ol>
-</aside>
-
-<footer class="foot">
-  <p>Static page, no framework, no network. Data comes from <code>data.js</code>, written by <code>main.ts</code> from the same board.</p>
-</footer>
-
-<script src="data.js"></script>
+<a class="skip" href="#board">Skip to the board</a>
+<main id="board" tabindex="-1" aria-busy="true"></main>
+<script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
