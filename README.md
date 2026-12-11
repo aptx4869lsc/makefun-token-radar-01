@@ -5,7 +5,7 @@ Entry for the make.fun bounty [token-radar-01](https://make.fun/bounty/token-rad
 ## Run
 
 ```
-node --experimental-strip-types main.ts
+node main.ts
 ```
 
 Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,

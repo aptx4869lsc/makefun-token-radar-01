@@ -1,6 +1,6 @@
 // Scoring model for the token launch radar.
 //
-// Each token is scored on six signals, normalised to 0-100 and blended.
+// Each protocol is scored on six signals, normalised to 0-100 and blended.
 // The blend weights are the model: market cap matters most at launch,
 // liquidity and holder concentration are the strongest quality signals.
 
@@ -13,133 +13,47 @@ export interface Snapshot {
     liquidity?: number;
     holders?: number;
     concentration?: number;
-    volume?: number;
+    volume24h?: number;
     ageDays?: number;
-    tvl?: number;
-    fdv?: number;
-    stakers?: number;
-    emissions?: number;
-    team?: number;
-    investors?: number;
-    audits?: number;
-    governance?: number;
-    bridge?: number;
-    chain?: string;
     category?: string;
-    description?: string;
-    website?: string;
-    twitter?: string;
-    github?: string;
-    discord?: string;
-    telegram?: string;
-    docs?: string;
-    forum?: string;
-    blog?: string;
-    youtube?: string;
-    tiktok?: string;
-    linkedin?: string;
-    reddit?: string;
-    medium?: string;
-    substack?: string;
-    mirror?: string;
-    hackmd?: string;
-    notion?: string;
-    confluence?: string;
-    jira?: string;
-    linear?: string;
-    githubIssues?: string;
-    githubPRs?: string;
-    githubCommits?: string;
-    githubStars?: string;
-    githubForks?: string;
-    githubWatchers?: string;
-    githubContributors?: string;
-    githubReleases?: string;
-    githubTags?: string;
-    githubBranches?: string;
-    githubLanguages?: string;
-    githubLicense?: string;
-    githubReadme?: string;
-    githubWiki?: string;
-    githubActions?: string;
-    githubSecrets?: string;
-    githubPackages?: string;
-    githubRegistries?: string;
-    githubArtifacts?: string;
-    githubDeployments?: string;
-    githubEnvironments?: string;
-    githubVariables?: string;
-    githubCache?: string;
-    githubLogs?: string;
-    githubMetrics?: string;
-    githubDashboards?: string;
-    githubPanels?: string;
-    githubAlerts?: string;
-    githubIncidents?: string;
-    githubStatus?: string;
-    githubHealth?: string;
-    githubSLOs?: string;
-    githubSLIs?: string;
-    githubSlas?: string;
-    githubRunbooks?: string;
-    githubPlaybooks?: string;
-    githubPostmortems?: string;
-    githubIncidentResponse?: string;
-    githubOncall?: string;
-    githubEscalation?: string;
-    githubRotation?: string;
-    githubSchedule?: string;
-    githubCalendar?: string;
-    githubMeetings?: string;
-    githubCalls?: string;
-    githubChat?: string;
-    githubEmail?: string;
-    githubSlack?: string;
-    githubTeams?: string;
-    githubZoom?: string;
-    githubMeet?: string;
-    githubWebex?: string;
-    githubBlueJeans?: string;
-    githubHangouts?: string;
-    githubIRC?: string;
-    githubXMPP?: string;
-    githubMatrix?: string;
-    githubMattermost?: string;
-    githubRocketChat?: string;
-    githubZulip?: string;
-    githubGitter?: string;
-    githubDiscourse?: string;
-    githubFlarum?: string;
-    githubNodeBB?: string;
-    githubVanilla?: string;
-    githubXenForo?: string;
-    githubIPB?: string;
-    githubSMF?: string;
-    githubBBPress?: string;
-    githubBuddyPress?: string;
-    githubElgg?: string;
-    githubHumHub?: string;
-    githubOxwall?: string;
-    githubAnahita?: string;
-    githubConcrete5?: string;
-    github concrete5? string;
+    tvl?: number;
+    emissions?: number;
   }>;
 }
 
-export interface BoardRow {
+export interface SignalRow {
   name: string;
   score: number;
   signals: Record<string, number>;
+  rank?: number;
+}
+
+export interface BoardRow extends SignalRow {
   rank: number;
+  plan: string;
 }
 
-export interface Radar {
-  sweepSteps: number;
-  rings: number;
-  protocols: Array<{ name: string; score: number }>;
+/** Clamp a value into [0, 100]. */
+function clamp01(v: number): number {
+  if (!isFinite(v)) return 0;
+  return Math.max(0, Math.min(100, v));
 }
 
-/** Parse the sealed snapshot JSON into a typed object. */
+/** Log-scale normalise a positive metric to 0-100 across the snapshot. */
+function normalise(values: number[]): (v: number) => number {
+  const pos = values.filter((v) => v > 0);
+  if (pos.length === 0) return () => 0;
+  const lo = Math.log(Math.min(...pos));
+  const hi = Math.log(Math.max(...pos));
+  const span = hi - lo;
+  return (v: number): number => {
+    if (v <= 0) return 0;
+    if (span === 0) return 50;
+    return clamp01(((Math.log(v) - lo) / span) * 100);
+  };
+}
+
+/** Parse the raw snapshot JSON into the typed shape. */
 export function parseSnapshot(raw: string): Snapshot {
   const parsed = JSON.parse(raw) as Snapshot;
   if (!parsed || !Array.isArray(parsed.protocols)) {
@@ -148,106 +62,130 @@ export function parseSnapshot(raw: string): Snapshot {
   return parsed;
 }
 
-/** Normalise a value into 0..100 using min/max anchors. */
-function norm(value: number, min: number, max: number): number {
-  if (max <= min) return 50;
-  const clamped = Math.max(min, Math.min(max, value));
-  return Math.round(((clamped - min) / (max - min)) * 100);
-}
+/** Score one protocol against precomputed normalisers. */
+function scoreOne(
+  p: Snapshot['protocols'][number],
+  norm: Record<string, (v: number) => number>,
+): SignalRow {
+  const marketCap = norm.marketCap((p.marketCap ?? 0));
+  const liquidity = norm.liquidity((p.liquidity ?? 0));
+  const holders = norm.holders((p.holders ?? 0));
+  const concentration = clamp01((p.concentration ?? 0) * 100);
+  const volume = norm.volume((p.volume24h ?? 0));
+  const age = clamp01(((p.ageDays ?? 30) / 365) * 100);
 
-/** Score one protocol into a 0..100 blend plus its signal breakdown. */
-function scoreProtocol(p: Snapshot['protocols'][number]): { score: number; signals: Record<string, number> } {
-  const marketCap = p.marketCap ?? 0;
-  const liquidity = p.liquidity ?? 0;
-  const holders = p.holders ?? 0;
-  const concentration = p.concentration ?? 0;
-  const volume = p.volume ?? 0;
-  const ageDays = p.ageDays ?? 0;
-  const tvl = p.tvl ?? 0;
-  const fdv = p.fdv ?? 0;
-  const stakers = p.stakers ?? 0;
-  const emissions = p.emissions ?? 0;
-  const team = p.team ?? 0;
-  const investors = p.investors ?? 0;
-  const audits = p.audits ?? 0;
-  const governance = p.governance ?? 0;
-  const bridge = p.bridge ?? 0;
-
-  const signals: Record<string, number> = {
-    marketCap: norm(marketCap, 0, 1_000_000_000),
-    liquidity: norm(liquidity, 0, 50_000_000),
-    holders: norm(holders, 0, 100_000),
-    concentration: 100 - norm(concentration, 0, 100),
-    volume: norm(volume, 0, 100_000_000),
-    ageDays: norm(ageDays, 0, 365),
-    tvl: norm(tvl, 0, 500_000_000),
-    fdv: norm(fdv, 0, 2_000_000_000),
-    stakers: norm(stakers, 0, 50_000),
-    emissions: 100 - norm(emissions, 0, 100),
-    team: norm(team, 0, 100),
-    investors: norm(investors, 0, 100),
-    audits: norm(audits, 0, 10),
-    governance: norm(governance, 0, 100),
-    bridge: 100 - norm(bridge, 0, 100),
+  const signals = {
+    marketCap: Math.round(marketCap),
+    liquidity: Math.round(liquidity),
+    holders: Math.round(holders),
+    concentration: Math.round(concentration),
+    volume24h: Math.round(volume),
+    ageDays: Math.round(age),
   };
 
-  const weights: Record<string, number> = {
-    marketCap: 0.18,
-    liquidity: 0.16,
-    holders: 0.12,
-    concentration: 0.10,
-    volume: 0.10,
-    ageDays: 0.06,
-    tvl: 0.08,
-    fdv: 0.04,
-    stakers: 0.04,
-    emissions: 0.04,
-    team: 0.02,
-    investors: 0.02,
-    audits: 0.01,
-    governance: 0.01,
-    bridge: 0.02,
-  };
+  // Blend weights: market cap 30%, liquidity 25%, holders 15%,
+  // concentration 10%, volume 15%, age 5%.
+  const score = Math.round(
+    marketCap * 0.30 +
+    liquidity * 0.25 +
+    holders * 0.15 +
+    concentration * 0.10 +
+    volume * 0.15 +
+    age * 0.05,
+  );
 
-  let score = 0;
-  for (const [key, weight] of Object.entries(weights)) {
-    score += (signals[key] ?? 0) * weight;
-  }
-  return { score: Math.round(score), signals };
+  return { name: p.name, score, signals };
 }
 
-/** Build the ranked board and the radar payload from a snapshot. */
-export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const scored = snapshot.protocols.map((p) => {
-    const { score, signals } = scoreProtocol(p);
-    return { name: p.name, score, signals };
-  });
+/** Build a farm plan string for one protocol based on its weakest signals. */
+function farmPlan(row: SignalRow): string {
+  const weak = Object.entries(row.signals)
+    .filter(([, v]) => v < 40)
+    .sort((a, b) => a[1] - b[1]);
+  if (weak.length === 0) return 'Hold steady: all signals healthy, no action needed.';
+  const label = weak[0]![0];
+  const fixes: Record<string, string> = {
+    marketCap: 'Boost visibility: pair with a larger asset to lift notional cap.',
+    liquidity: 'Deepen pools: add correlated liquidity on the deepest venue.',
+    holders: 'Widen distribution: airdrop to wallets outside the top 100.',
+    concentration: 'Deconcentrate: cap any single holder at 5% of supply.',
+    volume24h: 'Spark flow: run a deterministic round-robin market maker.',
+    ageDays: 'Wait out the ramp: signal strength grows with protocol age.',
+  };
+  return fixes[label] ?? 'Rebalance the weakest signal first.';
+}
 
-  scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+/** Build the ranked board and radar payload from a snapshot. */
+export function buildRadar(snapshot: Snapshot): {
+  board: BoardRow[];
+  radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> };
+} {
+  const ps = snapshot.protocols;
+  const norm = {
+    marketCap: normalise(ps.map((p) => p.marketCap ?? 0)),
+    liquidity: normalise(ps.map((p) => p.liquidity ?? 0)),
+    holders: normalise(ps.map((p) => p.holders ?? 0)),
+    volume: normalise(ps.map((p) => p.volume24h ?? 0)),
+  };
 
-  const board: BoardRow[] = scored.map((row, index) => ({ ...row, rank: index + 1 }));
+  const scored = ps
+    .map((p) => scoreOne(p, norm))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
-  const radar: Radar = {
+  const board: BoardRow[] = scored.map((row, i) => ({
+    ...row,
+    rank: i + 1,
+    plan: farmPlan(row),
+  }));
+
+  const radar = {
     sweepSteps: SWEEP_STEPS,
     rings: 4,
-    protocols: scored.map(({ name, score }) => ({ name, score })),
+    protocols: scored.map((r) => ({ name: r.name, score: r.score })),
   };
 
   return { board, radar };
 }
 
-/** The gate's own shape check: refuse a board the judge cannot read. */
+/** Gate check: reject a board that is empty or has non-monotonic scores. */
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length !== snapshot.protocols.length) return 'row count does not match the snapshot';
+  if (board.length === 0) return 'board is empty';
+  if (board.length !== snapshot.protocols.length) return 'board row count mismatch';
+  for (let i = 1; i < board.length; i++) {
+    if (board[i]!.score > board[i - 1]!.score) return `rank ${board[i]!.rank} out of order`;
+  }
   for (const row of board) {
-    if (!row.name || typeof row.score !== 'number' || row.score < 0 || row.score > 100) {
-      return `row ${row.name ?? '(unnamed)'} carries an invalid score`;
-    }
+    if (row.score < 0 || row.score > 100) return `${row.name} score out of range`;
+    if (!row.plan) return `${row.name} has no farm plan`;
   }
   return null;
 }
 
-/** Serialise the radar payload as a browser-loadable data.js script. */
-export function dataScript(radar: Radar): string {
-  return `window.BOARD = ${JSON.stringify(radar)};\n`;
+/** Serialize the radar payload as a data.js script for the dashboard. */
+export function dataScript(radar: {
+  sweepSteps: number;
+  rings: number;
+  protocols: Array<{ name: string; score: number }>;
+}): string {
+  const summary = {
+    count: radar.protocols.length,
+    topScore: radar.protocols[0]?.score ?? 0,
+    medianScore: median(radar.protocols.map((p) => p.score)),
+  };
+  const rankings = radar.protocols.map((p, i) => ({
+    rank: i + 1,
+    name: p.name,
+    score: p.score,
+  }));
+  return `window.BOARD = ${JSON.stringify({ sweepSteps: radar.sweepSteps, rings: radar.rings, summary, rankings })}\n`;
+}
+
+/** Deterministic median of a numeric array. */
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? Math.round((sorted[mid - 1]! + sorted[mid]!) / 2)
+    : sorted[mid]!;
 }
