@@ -6,50 +6,27 @@ export interface DossierCaps {
   screenshot_caps: { max: number; max_bytes: number };
 }
 
-export interface Dossier {
+export interface DossierInput {
   screenshots: string[];
   text: string;
 }
 
-function readText(dir: string, caps: DossierCaps): string {
-  const parts: string[] = [];
-  const walk = (rel: string): void => {
-    const abs = `${dir}/${rel}`;
-    const entries = readDirSafe(abs);
-    for (const name of entries) {
-      if (name.startsWith('.')) continue;
-      const child = rel ? `${rel}/${name}` : name;
-      const childAbs = `${dir}/${child}`;
-      if (isDir(childAbs)) {
-        walk(child);
-      } else if (isFile(childAbs)) {
-        const bytes = readBytes(childAbs);
-        if (bytes.length > caps.text_max_bytes) continue;
-        parts.push(`=== ${child} (${bytes.length} bytes) ===\n${new TextDecoder().decode(bytes)}`);
-      }
-    }
+export interface Dossier {
+  screenshots: string[];
+  text: string;
+  text_bytes: number;
+  screenshot_count: number;
+  screenshot_cap: number;
+}
+
+export function buildDossier(input: DossierInput, caps: DossierCaps): Dossier {
+  const text = input.text.slice(0, caps.text_max_bytes);
+  const shots = input.screenshots.slice(0, caps.screenshot_caps.max);
+  return {
+    screenshots: shots,
+    text,
+    text_bytes: Buffer.byteLength(text, 'utf8'),
+    screenshot_count: shots.length,
+    screenshot_cap: caps.screenshot_caps.max,
   };
-  walk('');
-  return parts.join('\n');
-}
-
-import { readdirSync, statSync, readFileSync } from 'node:fs';
-
-function readDirSafe(p: string): string[] {
-  try { return readdirSync(p); } catch { return []; }
-}
-function isDir(p: string): boolean {
-  try { return statSync(p).isDirectory(); } catch { return false; }
-}
-function isFile(p: string): boolean {
-  try { return statSync(p).isFile(); } catch { return false; }
-}
-function readBytes(p: string): Buffer {
-  return readFileSync(p);
-}
-
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const text = readText(dir, caps);
-  const dossier: Dossier = { screenshots: [], text };
-  return `${JSON.stringify(dossier)}\n`;
 }

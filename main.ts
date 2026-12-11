@@ -55,5 +55,19 @@ function copyFiles(from: string, to: string): string[] {
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 
-const dossier = buildDossier(join(here, 'dashboard'), { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS });
-writeFileSync(join(out, 'dossier.json'), dossier);
+const shots: string[] = [];
+for (const dir of ['screenshots', '.shots_png']) {
+  const from = join(here, dir);
+  if (!existsSync(from)) continue;
+  for (const name of readdirSync(from)) {
+    if (!IMAGE_NAME.test(name)) continue;
+    const src = join(from, name);
+    if (!statSync(src).isFile()) continue;
+    const dest = join(out, 'screenshots', name);
+    copyFileSync(src, dest);
+    shots.push(`screenshots/${name}`);
+  }
+}
+
+const dossier = buildDossier({ screenshots: shots, text: JSON.stringify({ rows: board, radar }, null, 2) }, { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS });
+writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier, null, 2)}\n`);

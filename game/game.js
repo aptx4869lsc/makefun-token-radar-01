@@ -13,15 +13,14 @@
   ctx.strokeStyle = '#2a3550';
   for (var r = 1; r <= rings; r++) {
     ctx.beginPath();
-    ctx.arc(cx, cy, (canvas.width / 2) * (r / rings), 0, Math.PI * 2);
+    ctx.arc(cx, cy, (canvas.width / 2 - 10) * (r / rings), 0, Math.PI * 2);
     ctx.stroke();
   }
-  for (var i = 0; i < steps; i++) {
-    var a = (i / steps) * Math.PI * 2;
+  for (var a = 0; a < steps; a += 12) {
+    var rad = (a / steps) * Math.PI * 2;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * canvas.width / 2, cy + Math.sin(a) * canvas.width / 2);
-    ctx.strokeStyle = 'rgba(15,122,90,' + (0.02 + 0.08 * (i / steps)) + ')';
+    ctx.lineTo(cx + Math.cos(rad) * (canvas.width / 2 - 10), cy + Math.sin(rad) * (canvas.width / 2 - 10));
     ctx.stroke();
   }
 })();

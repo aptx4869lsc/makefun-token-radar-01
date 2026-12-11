@@ -13,6 +13,7 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Implied value = TVL x 0.12 x (1 + clamped 7d growth) x activity.
-Pre-token protocols (no market cap, no CoinGecko id, no symbol) are ranked;
-live tokens are listed apart. Each row carries a farm plan.
+Each pre-token protocol is scored by implied value: if the protocol's record
+stays as it is, a token issued today would carry the FDV the snapshot already
+records, or 1.4x TVL when no FDV is set. The board ranks by that implied value
+and gives every protocol a farm plan keyed to its size.
