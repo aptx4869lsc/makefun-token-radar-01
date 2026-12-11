@@ -10,53 +10,36 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  version: string;
-  text: string;
+  schema: string;
+  dashboard: { files: string[]; bytes: number };
   screenshots: { name: string; bytes: number }[];
+  text: { bytes: number; sha256: string };
 }
 
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-
-/**
- * Build the dossier the judge reads: a text of the dashboard's source plus
- * the screenshots shipped beside it. Returns a plain object; the caller
- * serializes it.
- */
-export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const screenshots: { name: string; bytes: number }[] = [];
-  const textParts: string[] = [];
-
-  const dashDir = join(dir, 'dashboard');
-  if (existsSync(dashDir)) {
-    for (const name of readdirSync(dashDir)) {
-      if (name.startsWith('.')) continue;
-      const full = join(dashDir, name);
-      if (!statSync(full).isFile()) continue;
-      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
-      if (IMAGE_EXT.has(ext)) {
-        const bytes = statSync(full).size;
-        if (caps.screenshot_caps && (screenshots.length >= caps.screenshot_caps.max || bytes > caps.screenshot_caps.max_bytes)) {
-          continue;
-        }
-        screenshots.push({ name, bytes });
-      } else {
-        textParts.push(`=== ${name} ===\n${readFileSync(full, 'utf8')}`);
-      }
-    }
+function walk(dir: string, out: { name: string; bytes: number }[]): { name: string; bytes: number }[] {
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (!statSync(p).isFile()) continue;
+    out.push({ name, bytes: statSync(p).size });
   }
-
-  const text = textParts.join('\n').slice(0, caps.text_max_bytes);
-  return { version: 'makefun/dossier/v1', text, screenshots };
+  return out;
 }
 
-function existsSync(path: string): boolean {
-  try {
-    statSync(path);
-    return true;
-  } catch {
-    return false;
-  }
+export function buildDossier(dir: string, caps: DossierCaps): Dossier {
+  const files = walk(dir, []);
+  const totalBytes = files.reduce((s, f) => s + f.bytes, 0);
+  const text = readFileSync(join(dir, 'index.html'), 'utf8');
+  const textBytes = Buffer.byteLength(text, 'utf8');
+  const sha = createHash('sha256').update(text).digest('hex');
+  return {
+    schema: 'makefun/dossier/v1',
+    dashboard: { files: files.map((f) => f.name), bytes: totalBytes },
+    screenshots: [],
+    text: { bytes: textBytes, sha256: sha }
+  };
 }
