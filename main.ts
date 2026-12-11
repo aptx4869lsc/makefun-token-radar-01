@@ -50,6 +50,10 @@ function copyFiles(from: string, to: string): string[] {
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
+    if (statSync(src).isDirectory()) {
+      copied.push(...copyFiles(src, join(to, name)));
+      continue;
+    }
     if (!statSync(src).isFile()) continue;
     copyFileSync(src, join(to, name));
     copied.push(name);
@@ -58,11 +62,12 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   text_max_bytes: TEXT_MAX_BYTES,
-  screenshots: SCREENSHOT_CAPS,
+  screenshots: { max: SCREENSHOT_CAPS.max, max_bytes: SCREENSHOT_CAPS.max_bytes },
   dashboard: { max_files: 400, max_bytes: 4_194_304 },
 }));
 
-process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
+process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier + dashboard written to ${out}\n`);
