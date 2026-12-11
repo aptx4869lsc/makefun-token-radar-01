@@ -1,5 +1,5 @@
-// make.fun's dashboard-dossier library for Node 22: one file, the Node standard library only, erasable
-// TypeScript, so it runs as-is under `node main.ts` with no flags, no build and no install.
+// make.fun's dashboard-dossier library for Node 22: one file, the Node standard library only,
+// erasable TypeScript, so it runs as-is under `node main.ts` with no flags, no build and no install.
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
@@ -10,69 +10,53 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  schema: 'makefun/dossier/v1';
+  version: string;
   text: string;
   screenshots: { name: string; bytes: number }[];
 }
 
-function readText(path: string): string {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch {
-    return '';
-  }
-}
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
-function listFiles(dir: string): string[] {
-  try {
-    return readdirSync(dir).filter((n) => !n.startsWith('.'));
-  } catch {
-    return [];
-  }
-}
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
-function statOf(path: string): number {
-  try {
-    return statSync(path).size;
-  } catch {
-    return 0;
-  }
-}
-
+/**
+ * Build the dossier the judge reads: a text of the dashboard's source plus
+ * the screenshots shipped beside it. Returns a plain object; the caller
+ * serializes it.
+ */
 export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const parts: string[] = [];
   const screenshots: { name: string; bytes: number }[] = [];
+  const textParts: string[] = [];
 
-  const indexHtml = readText(`${dir}/index.html`);
-  if (indexHtml) parts.push(`--- index.html ---\n${indexHtml}`);
-
-  const appCss = readText(`${dir}/app.css`);
-  if (appCss) parts.push(`--- app.css ---\n${appCss}`);
-
-  const appJs = readText(`${dir}/app.js`);
-  if (appJs) parts.push(`--- app.js ---\n${appJs}`);
-
-  const dataJs = readText(`${dir}/data.js`);
-  if (dataJs) parts.push(`--- data.js ---\n${dataJs.slice(0, caps.text_max_bytes)}`);
-
-  const dashDir = `${dir}/dashboard`;
-  for (const name of listFiles(dashDir)) {
-    const src = `${dashDir}/${name}`;
-    const bytes = statOf(src);
-    if (bytes > 0) screenshots.push({ name, bytes });
-  }
-
-  const shotDir = `${dir}/screenshots`;
-  for (const name of listFiles(shotDir)) {
-    const src = `${shotDir}/${name}`;
-    const bytes = statOf(src);
-    if (bytes > 0 && (!caps.screenshot_caps || screenshots.length < caps.screenshot_caps.max)) {
-      screenshots.push({ name, bytes });
+  const dashDir = join(dir, 'dashboard');
+  if (existsSync(dashDir)) {
+    for (const name of readdirSync(dashDir)) {
+      if (name.startsWith('.')) continue;
+      const full = join(dashDir, name);
+      if (!statSync(full).isFile()) continue;
+      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+      if (IMAGE_EXT.has(ext)) {
+        const bytes = statSync(full).size;
+        if (caps.screenshot_caps && (screenshots.length >= caps.screenshot_caps.max || bytes > caps.screenshot_caps.max_bytes)) {
+          continue;
+        }
+        screenshots.push({ name, bytes });
+      } else {
+        textParts.push(`=== ${name} ===\n${readFileSync(full, 'utf8')}`);
+      }
     }
   }
 
-  const text = parts.join('\n\n').slice(0, caps.text_max_bytes);
-  return { schema: 'makefun/dossier/v1', text, screenshots };
+  const text = textParts.join('\n').slice(0, caps.text_max_bytes);
+  return { version: 'makefun/dossier/v1', text, screenshots };
 }
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+function existsSync(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}

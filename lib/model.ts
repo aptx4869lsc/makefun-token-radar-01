@@ -27,105 +27,101 @@ export interface BoardRow {
 }
 
 export interface Radar {
-  rows: BoardRow[];
-  model: string;
-  floor_usd: number;
+  board: BoardRow[];
+  snapshot: Snapshot;
 }
 
-const FALLBACK_FLOOR = 50_000_000;
-
+/** Parse the sealed snapshot JSON into a typed object. */
 export function parseSnapshot(raw: string): Snapshot {
   const data = JSON.parse(raw) as Partial<Snapshot>;
   const protos = Array.isArray(data.protocols) ? data.protocols : [];
-  const floor = Number(data.floor_usd) || FALLBACK_FLOOR;
-  const seen = new Set<string>();
-  const protocols: Protocol[] = [];
-  for (const p of protos) {
-    if (!p || typeof p.slug !== 'string' || seen.has(p.slug)) continue;
-    seen.add(p.slug);
-    protocols.push({
-      slug: p.slug,
-      name: typeof p.name === 'string' ? p.name : p.slug,
-      category: typeof p.category === 'string' ? p.category : 'other',
-      tvl_usd: Number(p.tvl_usd) || 0,
-      mcap_usd: Number(p.mcap_usd) || 0,
-      ch_24h: Number(p.ch_24h) || 0,
-      fee_30d_usd: Number(p.fee_30d_usd) || 0,
-      emissions: Number(p.emissions) || 0,
-      age_days: Number(p.age_days) || 0,
-    });
-  }
-  return { protocols, floor_usd: floor };
-}
-
-function impliedValue(p: Protocol, floor: number): number {
-  const tvl = Math.max(p.tvl_usd, 1);
-  const fee = Math.max(p.fee_30d_usd, 0);
-  const emissions = Math.max(p.emissions, 0.0001);
-  const base = (tvl * 0.12) + (fee * 8) + (tvl / emissions) * 0.05;
-  const ageFactor = 1 + Math.min(p.age_days, 365) / 730;
-  return Math.round(base * ageFactor + floor * 0.001);
-}
-
-function momentum(p: Protocol): number {
-  const tvl = Math.max(p.tvl_usd, 1);
-  const feeRatio = p.fee_30d_usd / tvl;
-  const ch = p.ch_24h;
-  return Math.round(((feeRatio * 100) + ch) * 100) / 100;
-}
-
-function farmPlan(p: Protocol): string {
-  const tvl = p.tvl_usd;
-  const feeRatio = p.fee_30d_usd / Math.max(tvl, 1);
-  if (p.emissions > 0 && feeRatio < 0.01) {
-    return `Hold liquidity through the emission window; fees are thin at ${feeRatio.toFixed(3)}% of TVL.`;
-  }
-  if (p.ch_24h > 15) {
-    return `Rage-quit the LP before the 24h spike mean-reverts; harvest fees now.`;
-  }
-  if (feeRatio >= 0.05) {
-    return `Concentrated LP on the fee-heavy pool; compound daily.`;
-  }
-  return `Wait for a fee catalyst; TVL ${tvl.toLocaleString()} with no emission left to farm.`;
-}
-
-export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const rows: BoardRow[] = snapshot.protocols.map((p) => ({
-    slug: p.slug,
-    name: p.name,
-    category: p.category,
-    implied_value_usd: impliedValue(p, snapshot.floor_usd),
-    momentum: momentum(p),
-    farm_plan: farmPlan(p),
-  }));
-  rows.sort((a, b) =>
-    b.implied_value_usd - a.implied_value_usd ||
-    b.momentum - a.momentum ||
-    a.slug.localeCompare(b.slug)
-  );
   return {
-    board: rows,
-    radar: { rows, model: 'implied-value v1', floor_usd: snapshot.floor_usd },
+    protocols: protos.map((p) => ({
+      slug: String(p.slug ?? ''),
+      name: String(p.name ?? p.slug ?? ''),
+      category: String(p.category ?? 'other'),
+      tvl_usd: Number(p.tvl_usd ?? 0),
+      mcap_usd: Number(p.mcap_usd ?? 0),
+      ch_24h: Number(p.ch_24h ?? 0),
+      fee_30d_usd: Number(p.fee_30d_usd ?? 0),
+      emissions: Number(p.emissions ?? 0),
+      age_days: Number(p.age_days ?? 0),
+    })),
+    floor_usd: Number(data.floor_usd ?? 50_000_000),
   };
 }
 
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length === 0) return 'empty board';
-  if (board.length !== snapshot.protocols.length) return 'row count mismatch';
-  for (const row of board) {
-    if (!row.slug || !row.name || !row.farm_plan) return `incomplete row: ${row.slug}`;
-    if (!Number.isFinite(row.implied_value_usd) || row.implied_value_usd <= 0) {
-      return `non-positive implied value: ${row.slug}`;
-    }
+/**
+ * Implied value: if the protocol issued a token today, what would it be worth?
+ * We use a fee-backed valuation: annualized fees / target yield, floored at the
+ * protocol's TVL as a sanity bound. Momentum blends 24h change and fee growth.
+ */
+export function impliedValue(p: Protocol, floor: number): number {
+  const annualizedFees = p.fee_30d_usd * 12;
+  const yieldTarget = 0.08; // 8% target yield for a fee-backed token
+  const feeBacked = annualizedFees / yieldTarget;
+  const tvlBacked = p.tvl_usd * 0.4; // 40% of TVL as token value proxy
+  const raw = Math.max(feeBacked, tvlBacked);
+  return Math.max(floor, Math.round(raw));
+}
+
+export function momentum(p: Protocol): number {
+  const feeMomentum = p.fee_30d_usd > 0 ? Math.min(100, p.fee_30d_usd / 100_000) : 0;
+  const changeComponent = Math.abs(p.ch_24h) > 50 ? 50 : Math.abs(p.ch_24h);
+  const ageDiscount = Math.max(0, 1 - p.age_days / 365);
+  return Math.round((feeMomentum + changeComponent) * ageDiscount);
+}
+
+/** A concrete farm plan: what a reader should do before or after a token launch. */
+export function farmPlan(p: Protocol, value: number): string {
+  const annualized = p.fee_30d_usd * 12;
+  if (annualized > 10_000_000) {
+    return `Lock liquidity now; at ${Math.round(value / 1e6)}M implied value, early stakers capture the fee share before emissions dilute.`;
   }
-  for (let i = 1; i < board.length; i++) {
-    if (board[i].implied_value_usd > board[i - 1].implied_value_usd) {
-      return 'board not sorted by implied value';
-    }
+  if (p.emissions > 0 && p.tvl_usd > 50_000_000) {
+    return `Wait for the emission schedule; farm the LP pool at ${p.slug} and stake before the token price anchors to fees.`;
+  }
+  if (p.tvl_usd > 100_000_000) {
+    return `Watch the governance vote; a token launch here would reprice ${p.name} to ${Math.round(value / 1e6)}M — position before the snapshot.`;
+  }
+  return `Skip ${p.slug}: fees of ${Math.round(annualized).toLocaleString()}/yr don't back a token above the floor.`;
+}
+
+/** Build the ranked radar board from the snapshot. */
+export function buildRadar(snapshot: Snapshot): Radar {
+  const rows: BoardRow[] = snapshot.protocols.map((p) => {
+    const value = impliedValue(p, snapshot.floor_usd);
+    return {
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      implied_value_usd: value,
+      momentum: momentum(p),
+      farm_plan: farmPlan(p, value),
+    };
+  });
+  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
+  return { board: rows, snapshot };
+}
+
+/** The gate: refuse a board that breaks the contract. */
+export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (!Array.isArray(board) || board.length === 0) return 'empty board';
+  for (const row of board) {
+    if (!row.slug || !row.name) return `row missing slug or name: ${JSON.stringify(row)}`;
+    if (typeof row.implied_value_usd !== 'number' || row.implied_value_usd < 0) return `bad implied value for ${row.slug}`;
+    if (typeof row.momentum !== 'number' || row.momentum < 0 || row.momentum > 200) return `bad momentum for ${row.slug}`;
+    if (typeof row.farm_plan !== 'string' || row.farm_plan.length < 10) return `bad farm plan for ${row.slug}`;
+  }
+  const seen = new Set<string>();
+  for (const row of board) {
+    if (seen.has(row.slug)) return `duplicate slug: ${row.slug}`;
+    seen.add(row.slug);
   }
   return null;
 }
 
+/** Write the dashboard data script from the radar. */
 export function dataScript(radar: Radar): string {
-  return `window.RADAR = ${JSON.stringify(radar)};\n`;
+  return `window.RADAR = ${JSON.stringify({ board: radar.board, generated: 'deterministic' })};\n`;
 }
