@@ -12,17 +12,15 @@ export function buildDossier(dir: string, caps: { text_max_bytes: number }): str
       if (name.startsWith('.')) continue;
       const full = join(d, name);
       const r = rel ? `${rel}/${name}` : name;
-      try {
-        if (statSync(full).isDirectory()) { walk(full, r); continue; }
-      } catch { continue; }
-      try { files.push({ path: r, bytes: statSync(full).size }); } catch { /* skip */ }
+      if (statSync(full).isDirectory()) walk(full, r);
+      else files.push({ path: r, bytes: statSync(full).size });
     }
   }
   walk(dir);
   const dossier = {
     dashboard: files,
     caps,
-    total_bytes: files.reduce((a, f) => a + f.bytes, 0),
+    total_bytes: files.reduce((s, f) => s + f.bytes, 0),
   };
-  return `${JSON.stringify(dossier)}\n`;
+  return `${JSON.stringify(dossier, null, 2)}\n`;
 }
