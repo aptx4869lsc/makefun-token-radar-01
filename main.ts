@@ -51,8 +51,9 @@ function copyFiles(from: string, to: string): string[] {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
     if (!statSync(src).isFile()) continue;
-    copyFileSync(src, join(to, name));
-    copied.push(name);
+    const dst = join(to, name);
+    copyFileSync(src, dst);
+    copied.push(dst);
   }
   return copied;
 }
@@ -60,10 +61,6 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
-  text_max_bytes: TEXT_MAX_BYTES,
-  screenshots: SCREENSHOT_CAPS,
-  image_name: IMAGE_NAME,
-}));
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
 process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
