@@ -14,63 +14,64 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">What a pre-token protocol's record is worth if it stays as it is, and what to farm before or after it issues one.</p>
+      <p class="tagline">What a pre-token protocol's record is worth today, and what to farm before it issues.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="field">
-      <span>Filter</span>
-      <select id="filter">
-        <option value="all">All protocols</option>
-        <option value="watchlist">Watchlist only</option>
-        <option value="defi">DeFi</option>
-        <option value="lending">Lending</option>
-        <option value="dex">DEX</option>
-        <option value="bridge">Bridge</option>
-        <option value="yield">Yield</option>
-        <option value="other">Other</option>
-      </select>
+    <label class="search">
+      <span class="sr-only">Filter protocols</span>
+      <input id="filter" type="search" placeholder="Filter by name or slug" autocomplete="off">
     </label>
-    <label class="field">
-      <span>Search</span>
-      <input id="search" type="search" placeholder="slug or name" autocomplete="off">
-    </label>
-    <span class="count" id="count" aria-live="polite"></span>
+    <select id="category" aria-label="Filter by category">
+      <option value="">All categories</option>
+    </select>
+    <button id="sort-toggle" type="button" aria-pressed="false">Value: high to low</button>
   </div>
 </header>
 
-<main id="board" class="board">
+<section class="model-card">
+  <h2>How the board is scored</h2>
+  <p>
+    Every row is a pure function of the sealed snapshot: TVL, protocol age,
+    category and the watchlist flag. The implied value is this radar's own
+    claim about what the record is worth if it stays as it is — not a
+    prediction of whether or when a token is issued. Farm plans are the
+    concrete steps a reader can take before or after a launch.
+  </p>
+  <p class="meta" id="snapshot-meta">Snapshot loaded.</p>
+</section>
+
+<main id="board" class="board" aria-live="polite">
   <table class="rank">
-    <caption class="sr">Ranked board of pre-token protocols by implied value</caption>
+    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
     <thead>
       <tr>
-        <th scope="col" class="rank-col">#</th>
-        <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col">TVL</th>
-        <th scope="col">Implied value</th>
-        <th scope="col">Watch</th>
+        <th scope="col" class="col-rank">Rank</th>
+        <th scope="col" class="col-name">Protocol</th>
+        <th scope="col" class="col-cat">Category</th>
+        <th scope="col" class="col-value">Implied value</th>
+        <th scope="col" class="col-steps">Farm plan</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p class="empty" id="empty" hidden>No protocol matches this filter.</p>
+  <p id="empty" class="empty" hidden>No protocols match this filter.</p>
 </main>
 
-<div class="drawer" id="drawer" hidden>
-  <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
-    <button class="close" id="drawer-close" type="button" aria-label="Close protocol detail">&times;</button>
-    <h2 id="drawer-title"></h2>
-    <p class="drawer-sub" id="drawer-sub"></p>
+<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+  <div class="drawer-scrim" data-close></div>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Protocol detail">
+    <button class="drawer-close" type="button" data-close aria-label="Close detail">&times;</button>
+    <h2 id="drawer-title">Protocol</h2>
     <dl class="facts" id="drawer-facts"></dl>
     <h3>Farm plan</h3>
     <ol class="steps" id="drawer-steps"></ol>
-    <p class="disclaimer">Implied value is this board's own claim from the sealed snapshot; it is not a prediction of issuance.</p>
   </div>
-</div>
+</aside>
 
 <footer class="foot">
-  <p>Model: implied value from TVL, age, category and watchlist weight. Deterministic: same snapshot, same board.</p>
+  <span>Static dashboard, no network. Data comes from <code>data.js</code> beside this page.</span>
+  <span id="foot-count"></span>
 </footer>
 
 <script src="data.js"></script>
