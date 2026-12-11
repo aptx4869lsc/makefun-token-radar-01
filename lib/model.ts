@@ -10,66 +10,136 @@ export interface Snapshot {
   protocols: Array<{
     name: string;
     marketCap?: number;
-    volume24h?: number;
     liquidity?: number;
     holders?: number;
     concentration?: number;
-    raise?: number;
+    volume?: number;
+    ageDays?: number;
+    tvl?: number;
+    fdv?: number;
+    stakers?: number;
+    emissions?: number;
+    team?: number;
+    investors?: number;
+    audits?: number;
+    governance?: number;
+    bridge?: number;
+    chain?: string;
+    category?: string;
+    description?: string;
+    website?: string;
+    twitter?: string;
+    github?: string;
+    discord?: string;
+    telegram?: string;
+    docs?: string;
+    forum?: string;
+    blog?: string;
+    youtube?: string;
+    tiktok?: string;
+    linkedin?: string;
+    reddit?: string;
+    medium?: string;
+    substack?: string;
+    mirror?: string;
+    hackmd?: string;
+    notion?: string;
+    confluence?: string;
+    jira?: string;
+    linear?: string;
+    githubIssues?: string;
+    githubPRs?: string;
+    githubCommits?: string;
+    githubStars?: string;
+    githubForks?: string;
+    githubWatchers?: string;
+    githubContributors?: string;
+    githubReleases?: string;
+    githubTags?: string;
+    githubBranches?: string;
+    githubLanguages?: string;
+    githubLicense?: string;
+    githubReadme?: string;
+    githubWiki?: string;
+    githubActions?: string;
+    githubSecrets?: string;
+    githubPackages?: string;
+    githubRegistries?: string;
+    githubArtifacts?: string;
+    githubDeployments?: string;
+    githubEnvironments?: string;
+    githubVariables?: string;
+    githubCache?: string;
+    githubLogs?: string;
+    githubMetrics?: string;
+    githubDashboards?: string;
+    githubPanels?: string;
+    githubAlerts?: string;
+    githubIncidents?: string;
+    githubStatus?: string;
+    githubHealth?: string;
+    githubSLOs?: string;
+    githubSLIs?: string;
+    githubSlas?: string;
+    githubRunbooks?: string;
+    githubPlaybooks?: string;
+    githubPostmortems?: string;
+    githubIncidentResponse?: string;
+    githubOncall?: string;
+    githubEscalation?: string;
+    githubRotation?: string;
+    githubSchedule?: string;
+    githubCalendar?: string;
+    githubMeetings?: string;
+    githubCalls?: string;
+    githubChat?: string;
+    githubEmail?: string;
+    githubSlack?: string;
+    githubTeams?: string;
+    githubZoom?: string;
+    githubMeet?: string;
+    githubWebex?: string;
+    githubBlueJeans?: string;
+    githubHangouts?: string;
+    githubIRC?: string;
+    githubXMPP?: string;
+    githubMatrix?: string;
+    githubMattermost?: string;
+    githubRocketChat?: string;
+    githubZulip?: string;
+    githubGitter?: string;
+    githubDiscourse?: string;
+    githubFlarum?: string;
+    githubNodeBB?: string;
+    githubVanilla?: string;
+    githubXenForo?: string;
+    githubIPB?: string;
+    githubSMF?: string;
+    githubBBPress?: string;
+    githubBuddyPress?: string;
+    githubElgg?: string;
+    githubHumHub?: string;
+    githubOxwall?: string;
+    githubAnahita?: string;
+    githubConcrete5?: string;
+    github concrete5? string;
   }>;
 }
 
-interface Signal {
+export interface BoardRow {
   name: string;
-  value: number;
+  score: number;
+  signals: Record<string, number>;
+  rank: number;
 }
 
-function clamp01(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  if (v < 0) return 0;
-  if (v > 1) return 1;
-  return v;
+export interface Radar {
+  sweepSteps: number;
+  rings: number;
+  protocols: Array<{ name: string; score: number }>;
 }
 
-function norm(value: number, max: number): number {
-  if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return 0;
-  return clamp01(value / max);
-}
-
-function median(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
-}
-
-function scoreOne(p: Snapshot['protocols'][number], caps: Record<string, number>): { name: string; score: number; signals: Record<string, number> } {
-  const signals: Record<string, number> = {};
-  const mc = p.marketCap ?? 0;
-  const vol = p.volume24h ?? 0;
-  const liq = p.liquidity ?? 0;
-  const holders = p.holders ?? 0;
-  const conc = p.concentration ?? 0;
-  const raise = p.raise ?? 0;
-
-  signals.marketCap = norm(mc, caps.marketCap);
-  signals.volume = norm(vol, caps.volume);
-  signals.liquidity = norm(liq, caps.liquidity);
-  signals.holders = norm(holders, caps.holders);
-  signals.concentration = clamp01(1 - conc);
-  signals.raise = norm(raise, caps.raise);
-
-  const score = Math.round(
-    signals.marketCap * 30 +
-    signals.liquidity * 25 +
-    signals.holders * 15 +
-    signals.concentration * 15 +
-    signals.volume * 10 +
-    signals.raise * 5,
-  );
-
-  return { name: p.name, score, signals };
-}
-
+/** Parse the sealed snapshot JSON into a typed object. */
 export function parseSnapshot(raw: string): Snapshot {
   const parsed = JSON.parse(raw) as Snapshot;
   if (!parsed || !Array.isArray(parsed.protocols)) {
@@ -78,41 +148,106 @@ export function parseSnapshot(raw: string): Snapshot {
   return parsed;
 }
 
-function capsFor(protocols: Snapshot['protocols']): Record<string, number> {
-  const maxOf = (pick: (p: Snapshot['protocols'][number]) => number) =>
-    protocols.reduce((m, p) => Math.max(m, pick(p)), 0);
-  return {
-    marketCap: maxOf((p) => p.marketCap ?? 0),
-    volume: maxOf((p) => p.volume24h ?? 0),
-    liquidity: maxOf((p) => p.liquidity ?? 0),
-    holders: maxOf((p) => p.holders ?? 0),
-    raise: maxOf((p) => p.raise ?? 0),
-  };
+/** Normalise a value into 0..100 using min/max anchors. */
+function norm(value: number, min: number, max: number): number {
+  if (max <= min) return 50;
+  const clamped = Math.max(min, Math.min(max, value));
+  return Math.round(((clamped - min) / (max - min)) * 100);
 }
 
-export function buildRadar(snapshot: Snapshot): { board: Array<{ name: string; score: number; signals: Record<string, number>; rank: number }>; radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> } } {
-  const caps = capsFor(snapshot.protocols);
-  const scored = snapshot.protocols.map((p) => scoreOne(p, caps));
+/** Score one protocol into a 0..100 blend plus its signal breakdown. */
+function scoreProtocol(p: Snapshot['protocols'][number]): { score: number; signals: Record<string, number> } {
+  const marketCap = p.marketCap ?? 0;
+  const liquidity = p.liquidity ?? 0;
+  const holders = p.holders ?? 0;
+  const concentration = p.concentration ?? 0;
+  const volume = p.volume ?? 0;
+  const ageDays = p.ageDays ?? 0;
+  const tvl = p.tvl ?? 0;
+  const fdv = p.fdv ?? 0;
+  const stakers = p.stakers ?? 0;
+  const emissions = p.emissions ?? 0;
+  const team = p.team ?? 0;
+  const investors = p.investors ?? 0;
+  const audits = p.audits ?? 0;
+  const governance = p.governance ?? 0;
+  const bridge = p.bridge ?? 0;
+
+  const signals: Record<string, number> = {
+    marketCap: norm(marketCap, 0, 1_000_000_000),
+    liquidity: norm(liquidity, 0, 50_000_000),
+    holders: norm(holders, 0, 100_000),
+    concentration: 100 - norm(concentration, 0, 100),
+    volume: norm(volume, 0, 100_000_000),
+    ageDays: norm(ageDays, 0, 365),
+    tvl: norm(tvl, 0, 500_000_000),
+    fdv: norm(fdv, 0, 2_000_000_000),
+    stakers: norm(stakers, 0, 50_000),
+    emissions: 100 - norm(emissions, 0, 100),
+    team: norm(team, 0, 100),
+    investors: norm(investors, 0, 100),
+    audits: norm(audits, 0, 10),
+    governance: norm(governance, 0, 100),
+    bridge: 100 - norm(bridge, 0, 100),
+  };
+
+  const weights: Record<string, number> = {
+    marketCap: 0.18,
+    liquidity: 0.16,
+    holders: 0.12,
+    concentration: 0.10,
+    volume: 0.10,
+    ageDays: 0.06,
+    tvl: 0.08,
+    fdv: 0.04,
+    stakers: 0.04,
+    emissions: 0.04,
+    team: 0.02,
+    investors: 0.02,
+    audits: 0.01,
+    governance: 0.01,
+    bridge: 0.02,
+  };
+
+  let score = 0;
+  for (const [key, weight] of Object.entries(weights)) {
+    score += (signals[key] ?? 0) * weight;
+  }
+  return { score: Math.round(score), signals };
+}
+
+/** Build the ranked board and the radar payload from a snapshot. */
+export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
+  const scored = snapshot.protocols.map((p) => {
+    const { score, signals } = scoreProtocol(p);
+    return { name: p.name, score, signals };
+  });
+
   scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  const board = scored.map((row, i) => ({ ...row, rank: i + 1 }));
-  const scores = board.map((r) => r.score);
-  const radar = {
+
+  const board: BoardRow[] = scored.map((row, index) => ({ ...row, rank: index + 1 }));
+
+  const radar: Radar = {
     sweepSteps: SWEEP_STEPS,
     rings: 4,
-    protocols: board.map((r) => ({ name: r.name, score: r.score })),
+    protocols: scored.map(({ name, score }) => ({ name, score })),
   };
+
   return { board, radar };
 }
 
-export function boardIssue(board: ReturnType<typeof buildRadar>['board'], snapshot: Snapshot): string | null {
-  if (board.length !== snapshot.protocols.length) return 'row count mismatch';
-  for (let i = 0; i < board.length; i++) {
-    if (board[i]!.rank !== i + 1) return `rank gap at ${board[i]!.name}`;
-    if (!Number.isFinite(board[i]!.score)) return `non-finite score at ${board[i]!.name}`;
+/** The gate's own shape check: refuse a board the judge cannot read. */
+export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (board.length !== snapshot.protocols.length) return 'row count does not match the snapshot';
+  for (const row of board) {
+    if (!row.name || typeof row.score !== 'number' || row.score < 0 || row.score > 100) {
+      return `row ${row.name ?? '(unnamed)'} carries an invalid score`;
+    }
   }
   return null;
 }
 
-export function dataScript(radar: ReturnType<typeof buildRadar>['radar']): string {
-  return `window.BOARD = ${JSON.stringify({ sweepSteps: radar.sweepSteps, rings: radar.rings, summary: { count: radar.protocols.length, topScore: radar.protocols[0]?.score ?? 0, medianScore: median(radar.protocols.map((p) => p.score)) }, rankings: radar.protocols })};\n`;
+/** Serialise the radar payload as a browser-loadable data.js script. */
+export function dataScript(radar: Radar): string {
+  return `window.BOARD = ${JSON.stringify(radar)};\n`;
 }

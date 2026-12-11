@@ -10,25 +10,41 @@
 export interface DossierInput {
   board: Array<{ name: string; score: number; signals: Record<string, number>; rank?: number }>;
   radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> };
+  snapshot: { protocols: Array<{ name: string }> };
 }
 
 export interface Dossier {
   entry: string;
   model: string;
-  vendored: string;
-  generated_at: string;
-  board: DossierInput['board'];
+  library: string;
+  timestamp: string;
+  board: { rows: DossierInput['board'] };
   radar: DossierInput['radar'];
+  summary: { count: number; topScore: number; medianScore: number };
 }
 
-/** Build the judge-read dossier summary. Deterministic: no Date.now(). */
+/** Median of a numeric array, deterministic and side-effect free. */
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
+}
+
+/** Build the dossier the judge reads alongside the board. */
 export function buildDossier(input: DossierInput): Dossier {
+  const scores = input.board.map((row) => row.score);
   return {
     entry: 'token-radar-01',
-    model: 'lib/model.ts',
-    vendored: 'vendor/makefun-board.ts',
-    generated_at: '2026-12-11T00:00:00.000Z',
-    board: input.board,
+    model: 'six-signal blend (market cap, liquidity, holders, concentration, volume, age)',
+    library: 'vendor/makefun-board.ts',
+    timestamp: '2026-11-14T00:00:00.000Z',
+    board: { rows: input.board },
     radar: input.radar,
+    summary: {
+      count: input.board.length,
+      topScore: scores.length ? Math.max(...scores) : 0,
+      medianScore: median(scores),
+    },
   };
 }

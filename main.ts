@@ -69,6 +69,11 @@ function copyFiles(from: string, to: string): string[] {
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 
-const dossier = buildDossier({ board, radar });
-writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2));
-// revised in build pass 2: tightened output
+writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(buildDossier({ board, radar, snapshot }))}\n`);
+
+// Sanity: the board text must stay under the gate's text cap.
+const boardText = JSON.stringify({ rows: board });
+if (Buffer.byteLength(boardText, 'utf8') > TEXT_MAX_BYTES) {
+  process.stderr.write(`token radar: board.json exceeds the ${TEXT_MAX_BYTES}-byte text cap\n`);
+  process.exit(1);
+}
