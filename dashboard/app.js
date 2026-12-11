@@ -13,44 +13,36 @@
 
   var rows = DATA.board.rows;
   var radar = DATA.radar || {};
-  var model = radar.model || 'implied value model';
-  var watchlist = radar.watchlist || [];
+  var model = DATA.model || {};
 
-  // ---- helpers ----------------------------------------------------------
+  var state = {
+    query: '',
+    category: 'all',
+    sort: 'rank',
+    limit: 50,
+    open: null
+  };
 
   function el(tag, attrs, children) {
     var node = document.createElement(tag);
     if (attrs) {
-      for (var k in attrs) {
+      Object.keys(attrs).forEach(function (k) {
         if (k === 'class') node.className = attrs[k];
         else if (k === 'text') node.textContent = attrs[k];
-        else if (k.slice(0, 2) === 'on' && typeof attrs[k] === 'function') {
-          node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
-        } else if (attrs[k] != null) node.setAttribute(k, attrs[k]);
-      }
-    }
-    if (children) {
-      if (!Array.isArray(children)) children = [children];
-      children.forEach(function (c) {
-        if (c == null) return;
-        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+        else if (k.indexOf('on') === 0) node.addEventListener(k.slice(2), attrs[k]);
+        else node.setAttribute(k, attrs[k]);
       });
     }
+    (children || []).forEach(function (c) { node.appendChild(c); });
     return node;
   }
 
   function money(n) {
-    if (typeof n !== 'number' || !isFinite(n)) return '—';
+    if (n == null) return '—';
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
     if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-    return '$' + Math.round(n).toLocaleString('en-US');
-  }
-
-  function slugSet() {
-    var s = {};
-    (watchlist || []).forEach(function (w) { s[w] = true; });
-    return s;
+    return '$' + n.toFixed(0);
   }
 
   function esc(s) {
@@ -59,130 +51,154 @@
     });
   }
 
-  // ---- board render -----------------------------------------------------
+  function slugOf(row) { return row.slug || row.name || ''; }
 
-  var watch = slugSet();
-  var filter = 'all';
+  function categories() {
+    var set = {};
+    rows.forEach(function (r) {
+      var c = (r.category || 'other').toLowerCase();
+      set[c] = (set[c] || 0) + 1;
+    });
+    return Object.keys(set).sort().map(function (k) {
+      return { key: k, label: k, count: set[k] };
+    });
+  }
 
   function visibleRows() {
-    if (filter === 'watch') return rows.filter(function (r) { return watch[r.slug]; });
-    if (filter === 'rest') return rows.filter(function (r) { return !watch[r.slug]; });
-    return rows;
+    var q = state.query.trim().toLowerCase();
+    var out = rows.filter(function (r) {
+      if (state.category !== 'all' && (r.category || 'other').toLowerCase() !== state.category) return false;
+      if (!q) return true;
+      var hay = [r.name, r.slug, r.category, r.summary].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    var sorters = {
+      rank: function (a, b) { return a.rank - b.rank; },
+      value: function (a, b) { return b.implied_value_usd - a.implied_value_usd; },
+      tvl: function (a, b) { return (b.tvl_usd || 0) - (a.tvl_usd || 0); },
+      name: function (a, b) { return String(a.name).localeCompare(String(b.name)); }
+    };
+    out.sort(sorters[state.sort] || sorters.rank);
+    return out.slice(0, state.limit);
   }
 
-  function renderBoard() {
-    app.innerHTML = '';
-    var shown = visibleRows();
-    if (!shown.length) {
-      app.appendChild(el('p', { class: 'empty', text: 'No protocols match this filter.' }));
+  function rowCard(row) {
+    var rank = el('span', { class: 'rank', text: String(row.rank) });
+    var main = el('div', { class: 'row-main' }, [
+      el('div', { class: 'row-name' }, [
+        el('span', { class: 'name', text: row.name || row.slug }),
+        row.slug ? el('span', { class: 'slug', text: '@' + row.slug }) : null
+      ].filter(Boolean)),
+      el('div', { class: 'row-meta' }, [
+        row.category ? el('span', { class: 'tag', text: row.category }) : null,
+        row.tvl_usd != null ? el('span', { class: 'tvl', text: 'TVL ' + money(row.tvl_usd) }) : null,
+        row.watchlist ? el('span', { class: 'watch', text: 'watchlist' }) : null
+      ].filter(Boolean))
+    ]);
+    var value = el('div', { class: 'row-value' }, [
+      el('span', { class: 'value', text: money(row.implied_value_usd) }),
+      el('span', { class: 'value-label', text: 'implied' })
+    ]);
+    var card = el('button', {
+      class: 'row' + (state.open === row.slug ? ' open' : ''),
+      type: 'button',
+      onClick: function () { toggleRow(row.slug); }
+    }, [rank, main, value]);
+    card.dataset.slug = row.slug;
+    return card;
+  }
+
+  function toggleRow(slug) {
+    state.open = state.open === slug ? null : slug;
+    render();
+    if (state.open) {
+      var node = document.querySelector('.row[data-slug="' + cssEscape(slug) + '"]');
+      if (node) node.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function cssEscape(s) {
+    return String(s).replace(/[^a-zA-Z0-9_-]/g, function (c) {
+      return '\\' + c.charCodeAt(0).toString(16) + ' ';
+    });
+  }
+
+  function drawer(row) {
+    var panel = document.getElementById('drawer');
+    if (!panel) return;
+    panel.innerHTML = '';
+    if (!row) {
+      panel.classList.remove('show');
       return;
     }
-    var head = el('thead', null, [
-      el('tr', null, [
-        el('th', { text: '#' }),
-        el('th', { text: 'Protocol' }),
-        el('th', { text: 'Category' }),
-        el('th', { class: 'num', text: 'Implied value' }),
-        el('th', { text: 'Farm plan' })
-      ])
-    ]);
-    var body = el('tbody');
-    shown.forEach(function (r) {
-      var tr = el('tr', { 'data-slug': r.slug }, [
-        el('td', { class: 'rank', text: String(r.rank) }),
-        el('td', { class: 'name' }, [
-          el('span', { class: 'pname', text: r.name || r.slug }),
-          r.slug && r.slug !== r.name ? el('span', { class: 'slug', text: r.slug }) : null
-        ]),
-        el('td', { class: 'cat', text: r.category || '—' }),
-        el('td', { class: 'num val', text: money(r.implied_value_usd) }),
-        el('td', { class: 'steps', text: (r.farm_steps || []).length + ' steps' })
-      ]);
-      tr.addEventListener('click', function () { openDrawer(r); });
-      body.appendChild(tr);
-    });
-    var table = el('table', { class: 'board-table' }, [head, body]);
-    app.appendChild(table);
-    var note = el('p', { class: 'foot', text: shown.length + ' of ' + rows.length + ' protocols ranked. Click a row for the farm plan.' });
-    app.appendChild(note);
-  }
-
-  // ---- drawer -----------------------------------------------------------
-
-  var drawer = document.getElementById('drawer');
-  var backdrop = document.getElementById('backdrop');
-
-  function openDrawer(r) {
-    if (!drawer) return;
-    drawer.innerHTML = '';
-    var steps = r.farm_steps || [];
-    var list = steps.map(function (s, i) {
-      return el('li', { class: 'step' }, [
-        el('span', { class: 'idx', text: String(i + 1) }),
-        el('span', { class: 'txt', text: s })
-      ]);
-    });
-    drawer.appendChild(el('header', { class: 'd-head' }, [
-      el('h2', { text: r.name || r.slug }),
-      el('p', { class: 'd-sub', text: (r.category || 'protocol') + ' · rank ' + r.rank + ' · ' + money(r.implied_value_usd) })
+    var steps = row.farm_steps || [];
+    panel.classList.add('show');
+    panel.innerHTML = '';
+    panel.appendChild(el('header', { class: 'drawer-head' }, [
+      el('div', {}, [
+        el('h2', { text: row.name || row.slug }),
+        el('p', { class: 'muted', text: '@' + row.slug + ' · rank ' + row.rank + ' · ' + money(row.implied_value_usd) + ' implied')
+      ]),
+      el('button', { class: 'close', type: 'button', text: '×', onClick: function () { state.open = null; render(); } })
     ]));
-    drawer.appendChild(el('section', { class: 'd-body' }, [
+    panel.appendChild(el('section', { class: 'drawer-body' }, [
       el('h3', { text: 'Farm plan' }),
-      el('ol', { class: 'steps' }, list),
-      steps.length ? null : el('p', { class: 'empty', text: 'No farm plan recorded.' })
+      el('ol', { class: 'steps' }, steps.map(function (s, i) {
+        return el('li', {}, [
+          el('span', { class: 'step-n', text: String(i + 1) }),
+          el('p', { class: 'step-text', text: s })
+        ]);
+      }))
     ]));
-    drawer.classList.add('open');
-    if (backdrop) backdrop.classList.add('open');
   }
 
-  function closeDrawer() {
-    if (drawer) drawer.classList.remove('open');
-    if (backdrop) backdrop.classList.remove('open');
+  function render() {
+    app.innerHTML = '';
+    var cats = categories();
+    var bar = el('div', { class: 'controls' }, [
+      el('input', {
+        class: 'search',
+        type: 'search',
+        placeholder: 'Search name, slug or category…',
+        value: state.query,
+        onInput: function (e) { state.query = e.target.value; render(); }
+      }),
+      el('select', {
+        class: 'select',
+        onChange: function (e) { state.category = e.target.value; render(); }
+      }, [el('option', { value: 'all', text: 'All categories' })].concat(cats.map(function (c) {
+        return el('option', { value: c.key, text: c.label + ' (' + c.count + ')' });
+      }))),
+      el('select', {
+        class: 'select',
+        onChange: function (e) { state.sort = e.target.value; render(); }
+      }, [
+        el('option', { value: 'rank', text: 'Sort: rank' }),
+        el('option', { value: 'value', text: 'Sort: implied value' }),
+        el('option', { value: 'tvl', text: 'Sort: TVL' }),
+        el('option', { value: 'name', text: 'Sort: name' })
+      ]),
+      el('button', { class: 'ghost', type: 'button', text: 'Show 50', onClick: function () { state.limit += 50; render(); } })
+    ]);
+    app.appendChild(bar);
+
+    var list = el('div', { class: 'rows' });
+    var shown = visibleRows();
+    if (!shown.length) {
+      list.appendChild(el('p', { class: 'empty', text: 'No protocol matches that filter.' }));
+    }
+    shown.forEach(function (r) { list.appendChild(rowCard(r)); });
+    app.appendChild(list);
+
+    var foot = el('footer', { class: 'foot' }, [
+      el('span', { text: shown.length + ' of ' + rows.length + ' protocols' }),
+      el('span', { class: 'muted', text: 'implied value is this board’s own claim, not a make.fun forecast' })
+    ]);
+    app.appendChild(foot);
+
+    var row = rows.filter(function (r) { return r.slug === state.open; })[0];
+    drawer(row);
   }
 
-  // ---- filters ----------------------------------------------------------
-
-  function bindFilters() {
-    var bar = document.getElementById('filters');
-    if (!bar) return;
-    var groups = [
-      { id: 'all', label: 'All' },
-      { id: 'watch', label: 'Watchlist' },
-      { id: 'rest', label: 'Off watchlist' }
-    ];
-    groups.forEach(function (g) {
-      var b = el('button', {
-        class: 'chip' + (filter === g.id ? ' active' : ''),
-        text: g.label,
-        onclick: function () {
-          filter = g.id;
-          bar.querySelectorAll('.chip').forEach(function (c) { c.classList.remove('active'); });
-          b.classList.add('active');
-          renderBoard();
-        }
-      });
-      bar.appendChild(b);
-    });
-  }
-
-  // ---- boot -------------------------------------------------------------
-
-  function boot() {
-    bindFilters();
-    renderBoard();
-    var closeBtn = document.getElementById('close');
-    if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
-    if (backdrop) backdrop.addEventListener('click', closeDrawer);
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeDrawer();
-    });
-    var m = document.getElementById('model-note');
-    if (m) m.textContent = 'Model: ' + model + '. Implied value is this board\'s own claim, not make.fun\'s.';
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
-    boot();
-  }
+  render();
 })();
