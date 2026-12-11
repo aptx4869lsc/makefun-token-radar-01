@@ -15,81 +15,66 @@
     <span class="mark" aria-hidden="true">◎</span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stays as it is.</p>
+      <p class="tag">Pre-token protocols ranked by what their record is worth if it stays as it is.</p>
     </div>
   </div>
-  <div class="controls">
-    <label class="search">
-      <span class="sr">Filter protocols</span>
-      <input id="filter" type="search" placeholder="Filter by name or slug…" autocomplete="off">
-    </label>
-    <label class="select">
-      <span class="sr">Category</span>
-      <select id="category">
-        <option value="">All categories</option>
-      </select>
-    </label>
-    <button id="sort-toggle" type="button" aria-pressed="false">Value ↓</button>
+  <div class="meta">
+    <span id="row-count" class="pill">— rows</span>
+    <span id="value-sum" class="pill">— USD implied</span>
   </div>
 </header>
 
-<section class="radar" aria-labelledby="radar-title">
-  <h2 id="radar-title" class="sr">Radar summary</h2>
-  <div class="radar-grid">
-    <article class="stat">
-      <span class="stat-label">Protocols scored</span>
-      <strong id="stat-count">—</strong>
-    </article>
-    <article class="stat">
-      <span class="stat-label">Total implied value</span>
-      <strong id="stat-value">—</strong>
-    </article>
-    <article class="stat">
-      <span class="stat-label">Median implied value</span>
-      <strong id="stat-median">—</strong>
-    </article>
-    <article class="stat">
-      <span class="stat-label">Watchlist coverage</span>
-      <strong id="stat-watch">—</strong>
-    </article>
-  </div>
-</section>
+<main id="board" class="wrap">
+  <section class="panel" aria-labelledby="model-h">
+    <h2 id="model-h">How the board is scored</h2>
+    <p class="model">
+      Every pre-token protocol in the sealed snapshot gets one implied value: TVL carries most of
+      the weight, age and category modulate it, and a protocol nobody watches is worth less than the
+      same TVL watched by many. The value is the entry's own claim about what the record is worth
+      if it stays as it is — not a prediction of whether or when a token is issued.
+    </p>
+    <ul class="legend">
+      <li><span class="k">implied_value_usd</span> — the entry's claim, ranked strictly descending.</li>
+      <li><span class="k">farm_steps</span> — what a reader should do before or after a token is issued.</li>
+      <li><span class="k">watchlist</span> — protocols the snapshot flags as ones to watch.</li>
+    </ul>
+  </section>
 
-<main id="board" class="board-wrap">
-  <table class="board" id="board-table">
-    <caption class="sr">Ranked board of pre-token protocols by implied value</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="col-rank">#</th>
-        <th scope="col" class="col-name">Protocol</th>
-        <th scope="col" class="col-cat">Category</th>
-        <th scope="col" class="col-tvl">TVL</th>
-        <th scope="col" class="col-value">Implied value</th>
-        <th scope="col" class="col-score">Score</th>
-        <th scope="col" class="col-actions"></th>
-      </tr>
-    </thead>
-    <tbody id="board-body"></tbody>
-  </table>
-  <p id="empty-note" class="empty" hidden>No protocol matches that filter.</p>
+  <section class="panel" aria-labelledby="board-h">
+    <h2 id="board-h">Ranked board</h2>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Filter by name or slug" aria-label="Filter the board">
+      <select id="cat" aria-label="Filter by category">
+        <option value="">All categories</option>
+      </select>
+      <button id="watch" type="button">Watchlist only</button>
+      <span id="empty-note" class="note" hidden>No protocol matches that filter.</span>
+    </div>
+    <div class="table" role="table" aria-label="Ranked protocols">
+      <div class="thead" role="row">
+        <span role="columnheader">#</span>
+        <span role="columnheader">Protocol</span>
+        <span role="columnheader">Category</span>
+        <span role="columnheader">TVL</span>
+        <span role="columnheader">Implied value</span>
+        <span role="columnheader">Farm plan</span>
+      </div>
+      <div id="rows"></div>
+    </div>
+  </section>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-h">
   <div class="drawer-head">
-    <h2 id="drawer-title">Farm plan</h2>
-    <button id="drawer-close" type="button" aria-label="Close farm plan">×</button>
+    <h2 id="drawer-h">Protocol detail</h2>
+    <button id="close" type="button" aria-label="Close detail">×</button>
   </div>
-  <div class="drawer-body" id="drawer-body"></div>
+  <div id="drawer-body"></div>
 </aside>
-<div id="scrim" class="scrim" hidden></div>
-
-<section class="model-note" aria-labelledby="model-title">
-  <h2 id="model-title">How the board is scored</h2>
-  <p id="model-text">TVL carries most of the weight; age and category modulate it. A protocol nobody watches is worth less than the same TVL watched by many. Implied value is the entry's own claim about what the record is worth if it stays as it is — not a forecast of whether or when a token is issued.</p>
-</section>
+<button id="fab" class="fab" type="button" hidden aria-label="Open protocol detail">◎</button>
 
 <footer class="foot">
-  <span>Static dashboard · no network · data from <code>data.js</code></span>
+  <span>Static page, no framework, no network. Data comes from <code>data.js</code> written beside this page.</span>
 </footer>
 
 <script src="data.js"></script>
