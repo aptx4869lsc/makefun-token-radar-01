@@ -13,6 +13,7 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Each pre-token protocol gets an implied value: TVL anchors the floor, fees,
-APR, momentum and age tilt the multiple. The board is the entry's own claim,
-ranked by score. Every row carries a farm plan.
+Every pre-token protocol in the snapshot is scored by
+`implied_value = TVL * (1 + fee_bps / 10000) * (1 - min(0.9, emissions / 100))`,
+then ranked descending. Each row carries a farm plan written from the same
+numbers, so the board and the plan never disagree.

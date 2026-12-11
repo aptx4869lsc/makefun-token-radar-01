@@ -13,29 +13,40 @@ export interface Dossier {
   caps: DossierCaps;
 }
 
-export function buildDossier(ctx: { here: string; out: string; board: unknown[]; radar: unknown; snapshot: unknown }): Dossier {
-  const caps: DossierCaps = {
-    text_max_bytes: 65_536,
-    screenshot_caps: { max: 4, max_bytes: 524_288 },
-    image_name: /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/,
-  };
-  const text = [
-    '# Token launch radar',
-    '',
-    'A pre-token protocol board: implied value if the record stays as it is,',
-    'and a farm plan for each row. The board is the entry's own claim.',
-    '',
-    `Protocols scored: ${ctx.board.length}`,
-    '',
-    ...(ctx.board as { name: string; implied_value_usd: number; farm_plan: string }[]).slice(0, 12).map(
-      (r) => `- ${r.name}: $${r.implied_value_usd.toLocaleString('en-US')} — ${r.farm_plan}`,
-    ),
-  ].join('\n');
-  return {
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+function readText(dir: string, name: string): string {
+  const file = join(dir, name);
+  if (!existsSync(file)) return '';
+  return readFileSync(file, 'utf8');
+}
+
+function screenshots(dir: string, caps: DossierCaps): string[] {
+  const out: string[] = [];
+  const file = join(dir, '..', 'screenshots');
+  if (!existsSync(file)) return out;
+  for (const name of readdirSync(file).sort()) {
+    if (name.startsWith('.')) continue;
+    const src = join(file, name);
+    if (!statSync(src).isFile()) continue;
+    if (!caps.image_name.test(name)) continue;
+    out.push(name);
+  }
+  return out.slice(0, caps.screenshot_caps.max);
+}
+
+export function buildDossier(dashboardDir: string, caps: DossierCaps): Dossier {
+  const parts = ['index.html', 'app.css', 'app.js']
+    .map((name) => readText(dashboardDir, name))
+    .filter((text) => text.length > 0);
+  const text = parts.join('\n---\n');
+  const dossier: Dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots: [],
+    screenshots: screenshots(dashboardDir, caps),
     text,
     text_bytes: Buffer.byteLength(text, 'utf8'),
     caps,
   };
+  return dossier;
 }

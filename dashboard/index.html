@@ -10,11 +10,15 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token launch radar</h1>
-  <p>Pre-token protocols ranked by implied value if the record stays as it is.</p>
+  <p>Pre-token protocols ranked by the value their records imply, with a farm plan each.</p>
 </header>
-<main id="board" tabindex="-1" aria-busy="true"></main>
-<aside id="drawer" hidden></aside>
-<script src="../data.js"></script>
+<main id="board" class="board"></main>
+<aside id="drawer" class="drawer" hidden>
+  <button id="close" class="close" type="button">Close</button>
+  <h2 id="drawer-title"></h2>
+  <p id="drawer-plan"></p>
+</aside>
+<script src="data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
