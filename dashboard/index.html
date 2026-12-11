@@ -11,65 +11,59 @@
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true">◎</span>
+    <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tag">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
     <label class="field">
-      <span>Category</span>
-      <select id="filter-category">
-        <option value="all">All categories</option>
+      <span>Filter</span>
+      <select id="filter">
+        <option value="all">All protocols</option>
+        <option value="watchlist">Watchlist only</option>
+        <option value="defi">DeFi</option>
+        <option value="lending">Lending</option>
+        <option value="dex">DEX</option>
+        <option value="bridge">Bridge</option>
+        <option value="other">Other</option>
       </select>
     </label>
     <label class="field">
-      <span>Watchlist only</span>
-      <input id="filter-watch" type="checkbox">
+      <span>Search</span>
+      <input id="search" type="search" placeholder="Name or slug" autocomplete="off">
     </label>
-    <label class="field">
-      <span>Min implied value</span>
-      <input id="filter-min" type="number" min="0" step="1000" value="0">
-    </label>
-    <button id="reset" type="button">Reset</button>
+    <button id="expand" type="button" aria-pressed="false">Show farm plans</button>
   </div>
 </header>
 
-<section class="stats" id="stats" aria-label="Board summary"></section>
+<section class="summary" aria-label="Board summary">
+  <div class="stat"><span id="stat-total">—</span><small>Protocols</small></div>
+  <div class="stat"><span id="stat-watch">—</span><small>On watchlist</small></div>
+  <div class="stat"><span id="stat-value">—</span><small>Implied value ranked</small></div>
+  <div class="stat"><span id="stat-tvl">—</span><small>TVL tracked</small></div>
+</section>
 
 <main id="board" class="board">
-  <table class="rank">
-    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="rank-col">#</th>
-        <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col" class="num">Implied value</th>
-        <th scope="col" class="num">TVL</th>
-        <th scope="col">Watchlist</th>
-        <th scope="col">Farm plan</th>
-      </tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+  <p class="empty" hidden>No protocol matches that filter.</p>
+  <ol class="rows" id="rows"></ol>
 </main>
 
 <aside id="drawer" class="drawer" hidden aria-live="polite">
   <div class="drawer-head">
     <h2 id="drawer-title">Protocol</h2>
-    <button id="drawer-close" type="button" aria-label="Close details">×</button>
+    <button id="drawer-close" type="button" aria-label="Close details">Close</button>
   </div>
   <dl class="facts" id="drawer-facts"></dl>
   <h3>Farm plan</h3>
   <ol class="steps" id="drawer-steps"></ol>
-  <p class="disclaimer">Implied value is this board's own claim from the sealed snapshot; it is not a prediction of issuance.</p>
+  <p class="note" id="drawer-note"></p>
 </aside>
 
 <footer class="foot">
-  <p>Static dashboard — reads <code>data.js</code>, no network, no tracking. Model and farm plan are computed offline from the snapshot.</p>
+  <p>The board is the entry's own claim about implied value; it does not predict whether or when a token is issued.</p>
+  <p>Data: <code>data.js</code> — same file in, same DOM out.</p>
 </footer>
 
 <script src="data.js"></script>
