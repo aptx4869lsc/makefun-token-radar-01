@@ -14,64 +14,56 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">What a pre-token protocol's record is worth today, and what to farm before it prints.</p>
+      <p class="tag">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
     <label class="field">
-      <span>Filter</span>
-      <select id="filter">
-        <option value="all">All protocols</option>
-        <option value="watchlist">Watchlist only</option>
-        <option value="defi">DeFi</option>
-        <option value="lending">Lending</option>
-        <option value="liquid-staking">Liquid staking</option>
-        <option value="bridge">Bridge</option>
-        <option value="dex">DEX</option>
-        <option value="other">Other</option>
+      <span>Category</span>
+      <select id="category" aria-label="Filter by category">
+        <option value="all">All categories</option>
       </select>
     </label>
     <label class="field">
-      <span>Search</span>
-      <input id="search" type="search" placeholder="slug or name" autocomplete="off">
+      <span>Watchlist only</span>
+      <input id="watch" type="checkbox">
     </label>
-    <button id="expand" type="button" class="ghost">Expand all</button>
+    <label class="field">
+      <span>Min implied value</span>
+      <input id="minvalue" type="number" min="0" step="1000" value="0">
+    </label>
+    <button id="reset" type="button">Reset</button>
   </div>
 </header>
 
 <main id="board" class="board">
-  <section class="stats" id="stats" aria-label="Board summary"></section>
-
   <table class="rank">
-    <caption class="sr-only">Ranked pre-token protocols by implied token value</caption>
+    <caption class="sr-only">Ranked board of pre-token protocols by implied value</caption>
     <thead>
       <tr>
-        <th scope="col" class="num">#</th>
+        <th scope="col" class="num">Rank</th>
         <th scope="col">Protocol</th>
-        <th scope="col" class="num">Implied value</th>
-        <th scope="col" class="num">TVL</th>
         <th scope="col">Category</th>
-        <th scope="col" class="num">Farm steps</th>
-        <th scope="col"><span class="sr-only">Actions</span></th>
+        <th scope="col" class="num">TVL (USD)</th>
+        <th scope="col" class="num">Implied value (USD)</th>
+        <th scope="col">Farm plan</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p id="empty" class="empty" hidden>No protocol matches that filter.</p>
+  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+<aside id="drawer" class="drawer" hidden aria-live="polite">
   <div class="drawer-head">
-    <h2 id="drawer-title">Protocol detail</h2>
-    <button id="drawer-close" type="button" class="ghost" aria-label="Close detail">Close</button>
+    <h2 id="drawer-title">Protocol</h2>
+    <button id="drawer-close" type="button" aria-label="Close details">Close</button>
   </div>
-  <div id="drawer-body" class="drawer-body"></div>
+  <dl class="facts" id="drawer-facts"></dl>
+  <h3>Farm steps</h3>
+  <ol class="steps" id="drawer-steps"></ol>
+  <p class="disclaimer">Implied value is this board's own claim from the sealed snapshot; it is not a prediction of issuance.</p>
 </aside>
-
-<footer class="foot">
-  <p>Implied value is this board's own claim from the sealed snapshot — not a prediction of whether or when a token is issued.</p>
-  <p class="model" id="model-note"></p>
-</footer>
 
 <script src="data.js"></script>
 <script src="app.js"></script>
