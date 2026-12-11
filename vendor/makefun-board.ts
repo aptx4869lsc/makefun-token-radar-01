@@ -17,11 +17,11 @@ export function renderBoard(scored: Array<{ name: string; score: number; signals
     : 0;
 
   return {
-    rankings: scored.map((s, i) => ({ rank: i + 1, ...s })),
+    rankings: scored.map((s, i) => ({ rank: i + 1, name: s.name, score: s.score, signals: s.signals })),
     summary: {
       count: scored.length,
       topScore: scored.length ? scored[0].score : 0,
-      medianScore: Math.round(median),
+      medianScore: median,
     },
-  } as Board;
+  };
 }

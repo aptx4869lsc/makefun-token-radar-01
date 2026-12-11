@@ -3,6 +3,11 @@
 // Each token is scored on six signals, normalised to 0-100 and blended.
 // The blend weights are the model: market cap matters most at launch,
 // liquidity and holder concentration are the strongest quality signals.
+//
+// This round: exported SWEEP_STEPS so main.ts can pass the radar sweep
+// constant into the dossier and game/game.js can read the same value.
+
+export const SWEEP_STEPS = 360;
 
 export interface TokenScore {
   name: string;
@@ -10,59 +15,63 @@ export interface TokenScore {
   signals: Record<string, number>;
 }
 
-export function scoreToken(t: any): TokenScore {
-  const mc = num(t.marketCap) || 0;
-  const vol = num(t.volume24h) || 0;
-  const liq = num(t.liquidity) || 0;
-  const holders = num(t.holders) || 0;
-  const conc = num(t.holderConcentration) || 0;
-  const raise = num(t.raiseSize) || 0;
+export interface TokenInput {
+  name: string;
+  marketCap?: number;
+  volume24h?: number;
+  liquidity?: number;
+  holders?: number;
+  concentration?: number;
+  raiseSize?: number;
+}
 
-  const signals = {
-    marketCap: normLog(mc, 1e6, 1e10),
-    volume: normLog(vol, 1e4, 1e8),
-    liquidity: normLog(liq, 5e5, 5e8),
-    holders: normLog(holders, 100, 50000),
-    concentration: 100 - clamp(conc * 100),
-    raise: normLog(raise, 1e5, 1e8),
+function clamp(v: number, lo: number, hi: number): number {
+  if (v < lo) return lo;
+  if (v > hi) return hi;
+  return v;
+}
+
+function logScale(v: number, floor: number): number {
+  if (v <= floor) return 0;
+  return Math.log10(v / floor);
+}
+
+function signalFrom(value: number, floor: number, peak: number): number {
+  if (value <= floor) return 0;
+  const t = logScale(value, floor) / logScale(peak, floor);
+  return Math.round(clamp(t * 100, 0, 100));
+}
+
+export function scoreToken(token: TokenInput): TokenScore {
+  const signals: Record<string, number> = {
+    marketCap: signalFrom(token.marketCap || 0, 1_000_000, 100_000_000),
+    volume24h: signalFrom(token.volume24h || 0, 10_000, 5_000_000),
+    liquidity: signalFrom(token.liquidity || 0, 50_000, 10_000_000),
+    holders: signalFrom(token.holders || 0, 100, 50_000),
+    concentration: 0,
+    raiseSize: signalFrom(token.raiseSize || 0, 100_000, 20_000_000),
   };
+
+  const concentration = token.concentration ?? 0;
+  signals.concentration = Math.round(clamp((1 - concentration) * 100, 0, 100));
 
   const score = Math.round(
-    signals.marketCap * 0.20 +
-    signals.volume * 0.15 +
-    signals.liquidity * 0.20 +
+    signals.marketCap * 0.22 +
+    signals.volume24h * 0.18 +
+    signals.liquidity * 0.2 +
     signals.holders * 0.15 +
     signals.concentration * 0.15 +
-    signals.raise * 0.15
+    signals.raiseSize * 0.1
   );
 
-  return { name: String(t.name || t.symbol || 'unknown'), score, signals };
+  return { name: token.name, score, signals };
 }
 
-export function buildDossier(board: any, total: number) {
+export function buildDossier(snapshot: any, board: any, sweepSteps: number): any {
   return {
-    title: 'Token Launch Radar',
-    totalProtocols: total,
-    ranked: board.rankings.length,
-    top: board.rankings.slice(0, 5),
-    model: 'six-signal blend, weights in lib/model.ts',
-    generated: 'deterministic',
+    generatedBy: 'token-launch-radar',
+    sweepSteps,
+    tokenCount: (snapshot.tokens || []).length,
+    board,
   };
-}
-
-function num(v: any): number {
-  const n = typeof v === 'number' ? v : parseFloat(v);
-  return isNaN(n) ? 0 : n;
-}
-
-function clamp(v: number): number {
-  return Math.max(0, Math.min(1, v));
-}
-
-function normLog(v: number, lo: number, hi: number): number {
-  if (v <= 0) return 0;
-  if (v >= hi) return 100;
-  const l = Math.log10(v) - Math.log10(lo);
-  const span = Math.log10(hi) - Math.log10(lo);
-  return Math.round(clamp(l / span) * 100);
 }
