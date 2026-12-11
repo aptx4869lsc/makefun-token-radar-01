@@ -1,75 +1,57 @@
-import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Token Launch Radar — deterministic scoring entry (Node 22, stdlib only).
+//
+// Reads /input/snapshot.json (or MAKEFUN_INPUT_DIR), scores every pre-token
+// protocol with the model in lib/model.ts, writes the ranked board to
+// /output/board.json, copies dashboard/ and screenshots/ to /output, and
+// writes /output/dossier.json with the vendored make.fun library.
 
-const IN_DIR = process.env.MAKEFUN_INPUT_DIR ?? '/input';
-const OUT_DIR = '/output';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { scoreToken, buildDossier } from './lib/model.ts';
+import { renderBoard } from './vendor/makefun-board.ts';
 
-interface Token {
-  name: string;
-  symbol: string;
-  chain: string;
-  launchTime: string;
-  raise: number;
-  marketCap: number;
-  volume24h: number;
-  liquidity: number;
-  holders: number;
-  topHolderPct: number;
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+function readInput(): any {
+  const dir = process.env.MAKEFUN_INPUT_DIR || '/input';
+  const file = join(dir, 'snapshot.json');
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  throw new Error(`snapshot.json not found in ${dir}`);
 }
 
-function readJson(file: string): any {
-  return JSON.parse(readFileSync(file, 'utf8'));
+function ensureDir(p: string) {
+  if (!existsSync(p)) mkdirSync(p, { recursive: true });
 }
 
-function readInput(): Token[] {
-  if (!existsSync(IN_DIR)) return [];
-  const out: Token[] = [];
-  for (const entry of readdirSync(IN_DIR)) {
-    if (!entry.endsWith('.json')) continue;
-    const data = readJson(join(IN_DIR, entry));
-    if (Array.isArray(data)) out.push(...(data as Token[]));
-    else if (data && typeof data === 'object') out.push(data as Token);
+function copyDir(src: string, dest: string) {
+  if (!existsSync(src)) return;
+  ensureDir(dest);
+  for (const entry of readdirSync(src)) {
+    const s = join(src, entry);
+    const d = join(dest, entry);
+    if (statSync(s).isDirectory()) copyDir(s, d);
+    else copyFileSync(s, d);
   }
-  return out;
 }
 
-function score(t: Token): number {
-  const log = (x: number) => (x > 0 ? Math.log1p(x) : 0);
-  const cap = log(t.marketCap);
-  const vol = log(t.volume24h);
-  const liq = log(t.liquidity);
-  const hold = log(t.holders);
-  const conc = t.topHolderPct > 0 ? 1 / t.topHolderPct : 0;
-  const raise = log(t.raise);
-  return cap * 1.0 + vol * 1.5 + liq * 1.2 + hold * 0.8 + conc * 0.6 + raise * 0.4;
-}
+function main() {
+  const input = readInput();
+  const tokens: any[] = Array.isArray(input) ? input : (input.tokens || input.protocols || []);
 
-function main(): void {
-  const tokens = readInput();
-  const ranked = tokens
-    .map((t) => ({ ...t, score: score(t) }))
-    .sort((a, b) => (b.score - a.score) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const report = {
-    generated: 'token-launch-radar',
-    count: ranked.length,
-    tokens: ranked.map((t) => ({
-      name: t.name,
-      symbol: t.symbol,
-      chain: t.chain,
-      score: Math.round(t.score * 1000) / 1000,
-      marketCap: t.marketCap,
-      volume24h: t.volume24h,
-      liquidity: t.liquidity,
-      holders: t.holders,
-      topHolderPct: t.topHolderPct,
-      raise: t.raise,
-    })),
-  };
-  if (!existsSync(OUT_DIR)) {
-    try { writeFileSync(join(OUT_DIR, '.keep'), ''); } catch { /* output dir missing */ }
-  }
-  writeFileSync(join(OUT_DIR, 'radar-report.json'), JSON.stringify(report, null, 2) + '\n');
+  const scored = tokens.map((t) => scoreToken(t));
+  scored.sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
+
+  const board = renderBoard(scored);
+  ensureDir('/output');
+  writeFileSync('/output/board.json', JSON.stringify(board, null, 2));
+  writeFileSync('/output/radar-report.json', JSON.stringify(board, null, 2));
+
+  copyDir(join(__dirname, 'dashboard'), '/output/dashboard');
+  copyDir(join(__dirname, 'screenshots'), '/output/screenshots');
+
+  const dossier = buildDossier(board, tokens.length);
+  writeFileSync('/output/dossier.json', JSON.stringify(dossier, null, 2));
 }
 
 main();
-// revised in build pass 2: tightened output

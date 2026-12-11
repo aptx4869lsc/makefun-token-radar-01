@@ -1,0 +1,2 @@
+body { background: #0b0f1a; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+canvas { border: 1px solid #2a3550; border-radius: 8px; }
