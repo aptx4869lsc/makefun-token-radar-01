@@ -11,59 +11,72 @@
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
+    <span class="mark" aria-hidden="true">◎</span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tag">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="field">
-      <span>Category</span>
-      <select id="category" aria-label="Filter by category">
-        <option value="all">All categories</option>
-      </select>
+    <label class="search">
+      <span class="sr-only">Filter protocols</span>
+      <input id="filter" type="search" placeholder="Filter by name or slug" autocomplete="off">
     </label>
-    <label class="field">
-      <span>Watchlist only</span>
-      <input id="watch" type="checkbox">
-    </label>
-    <label class="field">
-      <span>Min implied value</span>
-      <input id="minvalue" type="number" min="0" step="1000" value="0">
-    </label>
-    <button id="reset" type="button">Reset</button>
+    <select id="category" aria-label="Filter by category">
+      <option value="">All categories</option>
+    </select>
+    <button id="sort-toggle" type="button" aria-pressed="false">Value ↓</button>
   </div>
 </header>
 
 <main id="board" class="board">
+  <p class="empty" hidden>No protocols match this filter.</p>
   <table class="rank">
-    <caption class="sr-only">Ranked board of pre-token protocols by implied value</caption>
+    <caption class="sr-only">Ranked pre-token protocols by implied token value</caption>
     <thead>
       <tr>
-        <th scope="col" class="num">Rank</th>
+        <th scope="col" class="c-rank">#</th>
         <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col" class="num">TVL (USD)</th>
-        <th scope="col" class="num">Implied value (USD)</th>
-        <th scope="col">Farm plan</th>
+        <th scope="col" class="c-cat">Category</th>
+        <th scope="col" class="c-tvl">TVL</th>
+        <th scope="col" class="c-val">Implied value</th>
+        <th scope="col" class="c-watch">Watch</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-live="polite">
-  <div class="drawer-head">
-    <h2 id="drawer-title">Protocol</h2>
-    <button id="drawer-close" type="button" aria-label="Close details">Close</button>
-  </div>
-  <dl class="facts" id="drawer-facts"></dl>
-  <h3>Farm steps</h3>
-  <ol class="steps" id="drawer-steps"></ol>
-  <p class="disclaimer">Implied value is this board's own claim from the sealed snapshot; it is not a prediction of issuance.</p>
-</aside>
+<section id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+  <div class="drawer-backdrop" data-close></div>
+  <article class="drawer-panel" role="dialog" aria-modal="true">
+    <button class="drawer-close" type="button" data-close aria-label="Close details">×</button>
+    <header class="drawer-head">
+      <p class="drawer-rank" id="drawer-rank"></p>
+      <h2 id="drawer-title"></h2>
+      <p class="drawer-slug" id="drawer-slug"></p>
+      <dl class="drawer-stats">
+        <div><dt>Implied value</dt><dd id="drawer-value"></dd></div>
+        <div><dt>TVL</dt><dd id="drawer-tvl"></dd></div>
+        <div><dt>Age</dt><dd id="drawer-age"></dd></div>
+        <div><dt>Category</dt><dd id="drawer-cat"></dd></div>
+      </dl>
+    </header>
+    <section class="drawer-plan">
+      <h3>How to farm this protocol</h3>
+      <ol id="drawer-steps" class="steps"></ol>
+    </section>
+    <section class="drawer-note">
+      <h3>What the model says</h3>
+      <p id="drawer-note"></p>
+    </section>
+  </article>
+</section>
+
+<footer class="footnote">
+  <p>Implied value is this entry’s own claim from the sealed snapshot — not a prediction of whether or when a token is issued.</p>
+  <p>Every row carries a farm plan: what to do before or after a launch, in the protocol’s own terms.</p>
+</footer>
 
 <script src="data.js"></script>
 <script src="app.js"></script>
