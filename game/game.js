@@ -11,27 +11,18 @@
   var cx = canvas.width / 2;
   var cy = canvas.height / 2;
   var steps = (window.RADAR_CONFIG && window.RADAR_CONFIG.sweepSteps) || 360;
-  var rings = (window.RADAR_PAYLOAD && window.RADAR_PAYLOAD.rings) || 4;
-  var radius = Math.min(cx, cy) - 8;
+  var rings = 4;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (var r = 1; r <= rings; r++) {
     ctx.beginPath();
-    ctx.arc(cx, cy, (radius * r) / rings, 0, Math.PI * 2);
-    ctx.strokeStyle = '#2a3550';
+    ctx.arc(cx, cy, (canvas.width / 2) * (r / rings), 0, Math.PI * 2);
     ctx.stroke();
   }
   for (var s = 0; s < steps; s++) {
-    var angle = (s / steps) * Math.PI * 2;
+    var a = (s / steps) * Math.PI * 2;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius);
-    ctx.strokeStyle = 'rgba(80,140,255,0.15)';
+    ctx.lineTo(cx + Math.cos(a) * canvas.width / 2, cy + Math.sin(a) * canvas.width / 2);
     ctx.stroke();
   }
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + radius, cy);
-  ctx.strokeStyle = '#5af';
-  ctx.lineWidth = 2;
-  ctx.stroke();
 })();

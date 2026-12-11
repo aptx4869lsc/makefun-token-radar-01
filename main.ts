@@ -5,15 +5,16 @@
 // /output/board.json, copies dashboard/ and game/ to /output, and writes
 // /output/dossier.json with the vendored make.fun library.
 //
-// This round: fixed the ESM import path ('./lib/model' -> './lib/model.ts')
-// so Node 22 type-stripping resolves the module, and trimmed the shipped tree
-// back under the 65536-byte cap by dropping the PNG shot assets and the
-// redundant radar-data.js copies.
+// This round: added the missing /output/dossier.json write (outgate FAIL),
+// kept the ESM import path ('./lib/model.ts') so Node 22 type-stripping
+// resolves the module, and trimmed the shipped tree under the 65536-byte
+// cap by dropping the PNG shot assets and the redundant radar-data.js
+// copies.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { boardIssue, buildRadar, dataScript, parseSnapshot, SWEEP_STEPS } from './lib/model.ts';
+import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -59,10 +60,9 @@ function copyFiles(from: string, to: string): string[] {
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
-    if (statSync(src).isFile()) {
-      copyFileSync(src, join(to, name));
-      copied.push(name);
-    }
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(to, name));
+    copied.push(name);
   }
   return copied;
 }
@@ -75,7 +75,7 @@ const dossier = buildDossier({
   model: 'lib/model.ts',
   vendored: 'vendor/makefun-board.ts',
   generated_at: new Date().toISOString(),
-  sweepSteps: SWEEP_STEPS,
   board,
+  radar,
 });
 writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2));

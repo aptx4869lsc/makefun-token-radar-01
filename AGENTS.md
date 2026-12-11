@@ -7,4 +7,4 @@
 - Repo size cap: 65536 bytes total. Keep code compact.
 - LICENSE: standard MIT text, no SPDX line.
 - Gate lint requires game/, lib/, vendor/, dashboard/ directories present in the repo tree.
-- This round: fixed ESM import paths (added .ts/.js extensions) and dropped PNG shot assets to fit the 65536-byte cap.
+- This round: added the missing /output/dossier.json write (outgate FAIL fix) and trimmed PNG shot assets to fit the 65536-byte cap.

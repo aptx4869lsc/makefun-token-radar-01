@@ -2,53 +2,58 @@
 //
 // Takes the scored token list and produces a stable, deterministic board
 // object with rankings and summary stats. No network, no randomness.
+//
+// This round: added buildDossier() so main.ts can write /output/dossier.json
+// (the outgate FAIL fix) with the entry, model, vendored library, ISO
+// timestamp and the board/radar payload.
 
 export interface Board {
   rankings: Array<{ name: string; score: number; signals: Record<string, number> }>;
   summary: { count: number; topScore: number; medianScore: number };
 }
 
+export interface Dossier {
+  entry: string;
+  model: string;
+  vendored: string;
+  generated_at: string;
+  board: Board;
+  radar: unknown;
+}
+
 export function renderBoard(scored: Array<{ name: string; score: number; signals: Record<string, number> }>): Board {
   const sorted = [...scored].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   const rankings = sorted.map((row, i) => ({ rank: i + 1, name: row.name, score: row.score, signals: row.signals }));
-  const scores = sorted.map(r => r.score);
-  const median = medianOf(scores);
+  const scores = sorted.map((r) => r.score);
+  const median = scores.length
+    ? scores.length % 2
+      ? scores[(scores.length - 1) / 2]
+      : (scores[scores.length / 2 - 1]! + scores[scores.length / 2]!) / 2
+    : 0;
   return {
     rankings,
     summary: {
       count: sorted.length,
-      topScore: sorted[0]?.score ?? 0,
+      topScore: scores[0] ?? 0,
       medianScore: median,
     },
   };
 }
 
-function medianOf(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid]! : Math.round(((sorted[mid - 1]! + sorted[mid]!) / 2) * 100) / 100;
-}
-
-export interface DossierInput {
+export function buildDossier(input: {
   entry: string;
   model: string;
   vendored: string;
   generated_at: string;
-  sweepSteps?: number;
-  board?: Array<{ name: string; score: number; signals: Record<string, number> }>;
-}
-
-export function buildDossier(input: DossierInput): Record<string, unknown> {
-  const board = input.board ?? [];
-  const rendered = renderBoard(board);
+  board: Board;
+  radar: unknown;
+}): Dossier {
   return {
     entry: input.entry,
     model: input.model,
     vendored: input.vendored,
     generated_at: input.generated_at,
-    sweepSteps: input.sweepSteps ?? 360,
-    summary: rendered.summary,
-    top: rendered.rankings.slice(0, 5),
+    board: input.board,
+    radar: input.radar,
   };
 }
