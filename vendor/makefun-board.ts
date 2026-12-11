@@ -10,7 +10,8 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  version: string;
+  version: 1;
+  dashboard: { files: string[] };
   screenshots: { name: string; bytes: number }[];
   text: string;
 }
@@ -18,60 +19,49 @@ export interface Dossier {
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+function readText(path: string): string {
+  return readFileSync(path, 'utf8');
+}
 
-function readTextSafe(path: string, cap: number): string {
-  try {
-    const buf = readFileSync(path);
-    return buf.subarray(0, cap).toString('utf8');
-  } catch {
-    return '';
+function listFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+    if (statSync(full).isFile()) out.push(name);
   }
+  return out.sort();
 }
 
 export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const shots: { name: string; bytes: number }[] = [];
   const dashboardDir = join(dir, 'dashboard');
-  try {
-    for (const name of readdirSync(dashboardDir)) {
-      if (name.startsWith('.')) continue;
-      const p = join(dashboardDir, name);
-      if (!statSync(p).isFile()) continue;
-      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
-      if (IMAGE_EXT.has(ext) && IMAGE_NAME.test(name)) {
-        shots.push({ name, bytes: statSync(p).size });
-      }
+  const shotDir = join(dir, 'screenshots');
+  const capsOut = caps.screenshot_caps ?? { max: 4, max_bytes: 524_288 };
+  const files = dashboardDir ? listFiles(dashboardDir) : [];
+  const screenshots: { name: string; bytes: number }[] = [];
+  if (shotDir) {
+    for (const name of listFiles(shotDir)) {
+      const bytes = statSync(join(shotDir, name)).size;
+      screenshots.push({ name, bytes });
     }
-  } catch {
-    // no dashboard dir
   }
-  const screenshotsDir = join(dir, 'screenshots');
-  try {
-    for (const name of readdirSync(screenshotsDir)) {
-      if (name.startsWith('.')) continue;
-      const p = join(screenshotsDir, name);
-      if (!statSync(p).isFile()) continue;
-      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
-      if (IMAGE_EXT.has(ext) && IMAGE_NAME.test(name)) {
-        shots.push({ name, bytes: statSync(p).size });
-      }
-    }
-  } catch {
-    // no screenshots dir
+  screenshots.sort((a, b) => a.name.localeCompare(b.name));
+  if (screenshots.length > capsOut.max) {
+    screenshots.length = capsOut.max;
   }
-  const textParts: string[] = [];
-  for (const name of ['index.html', 'app.css', 'app.js']) {
-    const p = join(dashboardDir, name);
-    try {
-      textParts.push(readTextSafe(p, caps.text_max_bytes));
-    } catch {
-      // missing file
+  const parts: string[] = [];
+  for (const name of files) {
+    if (name === 'index.html' || name.endsWith('.css') || name.endsWith('.js')) {
+      parts.push(`--- ${name} ---\n${readText(join(dashboardDir, name))}`);
     }
+  }
+  const text = parts.join('\n');
+  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
+    throw new Error(`dossier text exceeds ${caps.text_max_bytes} bytes`);
   }
   return {
-    version: 'makefun/dossier/v1',
-    screenshots: shots,
-    text: textParts.join('\n---\n'),
+    version: 1,
+    dashboard: { files },
+    screenshots,
+    text,
   };
 }
