@@ -1,6 +1,6 @@
 // token-radar-01 entry: reads /input/snapshot.json, scores pre-token protocols,
 // writes /output/board.json, /output/data.js, /output/dossier.json, and copies
-// dashboard/ and screenshots/ to /output. Node 22 strip-types, stdlib only.
+// dashboard/ to /output. Node 22 strip-types, stdlib only.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,12 +58,7 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
-  text_max_bytes: TEXT_MAX_BYTES,
-  screenshots: SCREENSHOT_CAPS,
-  image_name: IMAGE_NAME,
-}));
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
-process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
+process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
