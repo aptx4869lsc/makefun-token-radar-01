@@ -22,35 +22,13 @@ function arg(name: string, fallback: string): string {
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
-
-/** Read the sealed snapshot; when it is missing or empty, use the bundled fixture. */
-function loadSnapshot(): { text: string; source: string } {
-  if (existsSync(inputFile)) {
-    const text = readFileSync(inputFile, 'utf8');
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = undefined;
-    }
-    const boardEmpty =
-      parsed === null ||
-      typeof parsed !== 'object' ||
-      Array.isArray(parsed) ||
-      ((parsed as { protocols?: unknown }).protocols ?? null) === null ||
-      !Array.isArray((parsed as { protocols?: unknown }).protocols) ||
-      ((parsed as { protocols?: unknown }).protocols as unknown[]).length === 0;
-    if (!boardEmpty) return { text, source: inputFile };
-  }
-  const fixture = join(here, 'game', 'radar-fixture.json');
-  if (existsSync(fixture)) return { text: readFileSync(fixture, 'utf8'), source: fixture };
-  process.stderr.write(`token radar: no snapshot at ${inputFile} and no fixture at ${fixture}\n`);
+if (!existsSync(inputFile)) {
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
   process.exit(2);
 }
+const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const { text: snapshotText, source: snapshotSource } = loadSnapshot();
-const snapshot = parseSnapshot(snapshotText);
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const { board, radar } = buildRadar(snapshot);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
@@ -69,9 +47,9 @@ function copyFiles(from: string, to: string): string[] {
   const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
-    const fromPath = join(from, name);
-    if (!statSync(fromPath).isFile()) continue;
-    copyFileSync(fromPath, join(to, name));
+    const src = join(from, name);
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(to, name));
     copied.push(name);
   }
   return copied;
@@ -80,13 +58,6 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-const dossier = buildDossier({
-  entry: 'token-radar-01',
-  model: 'radar-v1',
-  rows: board.length,
-  snapshot_source: snapshotSource,
-  board_path: join(out, 'board.json'),
-  data_path: join(out, 'data.js'),
-});
-writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier, null, 2)}\n`);
-// revised in build pass 2: tightened output
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: { max: SCREENSHOT_CAPS.max, max_bytes: SCREENSHOT_CAPS.max_bytes }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
+
+process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
