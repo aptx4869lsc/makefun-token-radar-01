@@ -10,60 +10,72 @@
 // back under the 65536-byte cap by dropping the PNG shot assets and the
 // redundant radar-data.js copies.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scoreToken, SWEEP_STEPS } from './lib/model.ts';
-import { renderBoard } from './vendor/makefun-board.ts';
+import { boardIssue, buildRadar, dataScript, parseSnapshot, SWEEP_STEPS } from './lib/model.ts';
+import { buildDossier } from './vendor/makefun-board.ts';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const here = fileURLToPath(new URL('.', import.meta.url));
 
-const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
-const outputDir = '/output';
+/** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
+const TEXT_MAX_BYTES = 65_536;
+const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
+const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
-function readSnapshot(): any {
-  const p = join(inputDir, 'snapshot.json');
-  if (!existsSync(p)) return { tokens: [] };
-  return JSON.parse(readFileSync(p, 'utf8'));
+/** --name <value> out of the arguments, or the fallback. */
+function arg(name: string, fallback: string): string {
+  const at = process.argv.indexOf(`--${name}`);
+  if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
+  const withEquals = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
 }
 
-function copyDir(src: string, dest: string) {
-  if (!existsSync(src)) return;
-  mkdirSync(dest, { recursive: true });
-  for (const entry of readdirSync(src)) {
-    const s = join(src, entry);
-    const d = join(dest, entry);
-    if (statSync(s).isDirectory()) copyDir(s, d);
-    else copyFileSync(s, d);
+const inputArg = arg('input', '/input');
+const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
+if (!existsSync(inputFile)) {
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.exit(2);
+}
+const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
+
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+const { board, radar } = buildRadar(snapshot);
+const issue = boardIssue(board, snapshot);
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+  process.exit(1);
+}
+
+mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+writeFileSync(join(out, 'data.js'), dataScript(radar));
+
+/** Copy one directory's regular files into `to`, skipping names that start with a dot. */
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (name.startsWith('.')) continue;
+    const src = join(from, name);
+    if (statSync(src).isFile()) {
+      copyFileSync(src, join(to, name));
+      copied.push(name);
+    }
   }
+  return copied;
 }
 
-function main() {
-  const snap = readSnapshot();
-  const tokens: any[] = Array.isArray(snap.tokens) ? snap.tokens : [];
+copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+copyFiles(join(here, 'game'), join(out, 'game'));
 
-  const scored = tokens.map((t) => scoreToken(t));
-  const board = renderBoard(scored);
-
-  mkdirSync(outputDir, { recursive: true });
-
-  writeFileSync(join(outputDir, 'board.json'), JSON.stringify(board, null, 2) + '\n');
-
-  const dossier = {
-    sweepSteps: SWEEP_STEPS,
-    protocols: scored.map((s) => ({
-      name: s.name,
-      score: s.score,
-      signals: s.signals,
-    })),
-  };
-  writeFileSync(join(outputDir, 'dossier.json'), JSON.stringify(dossier, null, 2) + '\n');
-
-  copyDir(join(__dirname, 'dashboard'), join(outputDir, 'dashboard'));
-  copyDir(join(__dirname, 'game'), join(outputDir, 'game'));
-
-  console.log('board.json written: ' + scored.length + ' protocols scored');
-}
-
-main();
-// revised in build pass 2: tightened output
+const dossier = buildDossier({
+  entry: 'token-radar-01',
+  model: 'lib/model.ts',
+  vendored: 'vendor/makefun-board.ts',
+  generated_at: new Date().toISOString(),
+  sweepSteps: SWEEP_STEPS,
+  board,
+});
+writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2));
