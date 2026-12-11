@@ -71,3 +71,4 @@ for (const dir of ['screenshots', '.shots_png']) {
 
 const dossier = buildDossier({ screenshots: shots, text: JSON.stringify({ rows: board, radar }, null, 2) }, { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS });
 writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier, null, 2)}\n`);
+// revised in build pass 2: tightened output
