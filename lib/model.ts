@@ -15,50 +15,66 @@ export interface TokenScore {
   signals: Record<string, number>;
 }
 
-export interface TokenRecord {
-  name?: string;
-  symbol?: string;
+export interface Protocol {
+  name: string;
   marketCap?: number;
   volume24h?: number;
   liquidity?: number;
   holders?: number;
-  concentration?: number;
+  holderConcentration?: number;
   raiseSize?: number;
 }
 
-function clamp01(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  return Math.min(1, Math.max(0, v));
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 function norm(value: number, floor: number, ceil: number): number {
   if (ceil <= floor) return 0;
-  return clamp01((value - floor) / (ceil - floor));
+  return clamp(((value - floor) / (ceil - floor)) * 100, 0, 100);
 }
 
 function median(values: number[]): number {
   if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.slice().sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-export function scoreToken(raw: Record<string, unknown>): TokenScore {
-  const t = raw as TokenRecord;
-  const name = String(t.name ?? t.symbol ?? 'unknown');
+export function scoreToken(p: Protocol): TokenScore {
+  const caps = [p.marketCap ?? 0, p.liquidity ?? 0, p.volume24h ?? 0];
+  const capMax = Math.max(...caps, 1);
 
-  const caps = (raw.protocols ?? []).map((p) => Number((p as TokenRecord).marketCap ?? 0));
-  const capCeil = Math.max(1e6, ...caps, Number(t.marketCap ?? 0));
+  const marketCap = norm(p.marketCap ?? 0, 0, capMax);
+  const volume = norm(p.volume24h ?? 0, 0, capMax);
+  const liquidity = norm(p.liquidity ?? 0, 0, capMax);
+  const holders = norm(p.holders ?? 0, 0, 100000);
+  const concentration = norm(100 - (p.holderConcentration ?? 100), 0, 100);
+  const raise = norm(p.raiseSize ?? 0, 0, capMax);
 
-  const signals: Record<string, number> = {
-    marketCap: Math.round(35 * norm(Number(t.marketCap ?? 0), 0, capCeil)),
-    volume: Math.round(20 * norm(Number(t.volume24h ?? 0), 0, capCeil / 10)),
-    liquidity: Math.round(20 * norm(Number(t.liquidity ?? 0), 0, capCeil / 20)),
-    holders: Math.round(10 * norm(Number(t.holders ?? 0), 0, 5000)),
-    concentration: Math.round(10 * (1 - clamp01(Number(t.concentration ?? 1)))),
-    raise: Math.round(5 * norm(Number(t.raiseSize ?? 0), 0, capCeil / 5)),
+  const score = Math.round(
+    marketCap * 0.22 +
+    volume * 0.18 +
+    liquidity * 0.24 +
+    holders * 0.14 +
+    concentration * 0.14 +
+    raise * 0.08,
+  );
+
+  return {
+    name: p.name,
+    score,
+    signals: {
+      marketCap,
+      volume24h: volume,
+      liquidity,
+      holders,
+      holderConcentration: concentration,
+      raiseSize: raise,
+    },
   };
+}
 
-  const score = signals.marketCap + signals.volume + signals.liquidity + signals.holders + signals.concentration + signals.raise;
-  return { name, score, signals };
+export function medianScore(scores: number[]): number {
+  return Math.round(median(scores));
 }

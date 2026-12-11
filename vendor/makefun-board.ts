@@ -10,15 +10,19 @@ export interface Board {
 
 export function renderBoard(scored: Array<{ name: string; score: number; signals: Record<string, number> }>): Board {
   const scores = scored.map((s) => s.score).sort((a, b) => a - b);
-  const medianScore = scores.length ? scores[Math.floor(scores.length / 2)] : 0;
-  const topScore = scores.length ? scores[scores.length - 1] : 0;
-
-  const rankings = [...scored]
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
-    .map((s, i) => ({ rank: i + 1, name: s.name, score: s.score, signals: s.signals }));
+  const top = scored.length ? scored[0].score : 0;
+  const med = scores.length
+    ? scores.length % 2
+      ? scores[Math.floor(scores.length / 2)]
+      : (scores[scores.length / 2 - 1] + scores[scores.length / 2]) / 2
+    : 0;
 
   return {
-    rankings,
-    summary: { count: scored.length, topScore, medianScore },
+    rankings: scored.map((s, i) => ({ rank: i + 1, name: s.name, score: s.score, signals: s.signals })),
+    summary: {
+      count: scored.length,
+      topScore: top,
+      medianScore: Math.round(med),
+    },
   };
 }

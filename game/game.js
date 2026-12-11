@@ -12,21 +12,39 @@
   var cy = canvas.height / 2;
   var steps = (window.RADAR_CONFIG && window.RADAR_CONFIG.sweepSteps) || 360;
   var rings = 4;
+  var maxR = Math.min(cx, cy) - 8;
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.strokeStyle = '#2a3550';
+  ctx.lineWidth = 1;
+
   for (var r = 1; r <= rings; r++) {
     ctx.beginPath();
-    ctx.arc(cx, cy, (canvas.width / 2) * (r / rings), 0, Math.PI * 2);
+    ctx.arc(cx, cy, (maxR * r) / rings, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  ctx.strokeStyle = '#7aa2ff';
-  for (var s = 0; s < steps; s++) {
-    var a = (s / steps) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * canvas.width / 2, cy + Math.sin(a) * canvas.width / 2);
-    ctx.stroke();
-  }
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + maxR, cy);
+  ctx.stroke();
+
+  var sweep = Math.PI / 2;
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(sweep) * maxR, cy + Math.sin(sweep) * maxR);
+  ctx.stroke();
+
+  ctx.fillStyle = '#4ade80';
+  ctx.beginPath();
+  ctx.arc(cx + Math.cos(sweep) * maxR, cy + Math.sin(sweep) * maxR, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  var blipAngle = (steps * 0.9) % (Math.PI * 2);
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.arc(cx + Math.cos(blipAngle) * maxR * 0.6, cy + Math.sin(blipAngle) * maxR * 0.6, 4, 0, Math.PI * 2);
+  ctx.fill();
 })();

@@ -12,41 +12,71 @@
 
 import { scoreToken, SWEEP_STEPS } from './lib/model.ts';
 import { renderBoard } from './vendor/makefun-board.ts';
-import { mkdirSync, readFileSync, writeFileSync, copyFileSync, readdirSync, statSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR || '/input';
 const OUTPUT_DIR = '/output';
 
-function readJson(name: string): unknown {
-  const p = join(INPUT_DIR, name);
-  return JSON.parse(readFileSync(p, 'utf8'));
+interface Snapshot {
+  protocols?: Protocol[];
 }
 
-function writeJson(name: string, value: unknown): void {
-  writeFileSync(join(OUTPUT_DIR, name), JSON.stringify(value, null, 2) + '\n');
+interface Protocol {
+  name: string;
+  marketCap?: number;
+  volume24h?: number;
+  liquidity?: number;
+  holders?: number;
+  holderConcentration?: number;
+  raiseSize?: number;
 }
 
-function copyTree(src: string, dest: string): void {
-  mkdirSync(dest, { recursive: true });
-  for (const entry of readdirSync(src)) {
-    const from = join(src, entry);
-    if (statSync(from).isDirectory()) copyTree(from, join(dest, entry));
-    else copyFileSync(from, join(dest, entry));
+function readSnapshot(): Snapshot {
+  const file = path.join(INPUT_DIR, 'snapshot.json');
+  const raw = fs.readFileSync(file, 'utf8');
+  return JSON.parse(raw) as Snapshot;
+}
+
+function writeJson(file: string, value: unknown): void {
+  fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', 'utf8');
+}
+
+function copyDir(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
   }
 }
 
-const snapshot = readJson('snapshot.json') as {
-  protocols?: Array<Record<string, unknown>>;
-};
+function main(): void {
+  const snap = readSnapshot();
+  const protocols = (snap.protocols ?? []).slice();
 
-const scored = (snapshot.protocols ?? []).map((p) => scoreToken(p));
-const board = renderBoard(scored);
+  const scored = protocols
+    .map((p) => scoreToken(p))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-writeJson('board.json', { ...board, sweepSteps: SWEEP_STEPS });
-writeJson('dossier.json', { sweepSteps: SWEEP_STEPS, protocols: scored });
-copyTree(join(HERE, 'dashboard'), join(OUTPUT_DIR, 'dashboard'));
-copyTree(join(HERE, 'game'), join(OUTPUT_DIR, 'game'));
+  const board = renderBoard(scored);
+  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+  writeJson(path.join(OUTPUT_DIR, 'board.json'), board);
+
+  const dossier = {
+    sweepSteps: SWEEP_STEPS,
+    count: board.summary.count,
+    topScore: board.summary.topScore,
+    medianScore: board.summary.medianScore,
+    rankings: board.rankings,
+  };
+  writeJson(path.join(OUTPUT_DIR, 'dossier.json'), dossier);
+
+  for (const dir of ['dashboard', 'game']) {
+    const src = path.join(process.cwd(), dir);
+    if (fs.existsSync(src)) copyDir(src, path.join(OUTPUT_DIR, dir));
+  }
+}
+
+main();
