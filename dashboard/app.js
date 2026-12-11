@@ -15,25 +15,12 @@
   var radar = DATA.radar || {};
   var model = DATA.model || {};
 
-  // ---- helpers ----------------------------------------------------------
+  // ---- helpers -----------------------------------------------------------
 
-  function el(tag, attrs, children) {
+  function el(tag, cls, text) {
     var node = document.createElement(tag);
-    if (attrs) {
-      for (var k in attrs) {
-        if (k === 'class') node.className = attrs[k];
-        else if (k === 'text') node.textContent = attrs[k];
-        else if (k.slice(0, 2) === 'on') node.addEventListener(k.slice(2), attrs[k]);
-        else node.setAttribute(k, attrs[k]);
-      }
-    }
-    if (children) {
-      if (!Array.isArray(children)) children = [children];
-      children.forEach(function (c) {
-        if (c == null) return;
-        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-      });
-    }
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
   }
 
@@ -41,7 +28,7 @@
     if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
     if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-    return '$' + Math.round(n);
+    return '$' + n.toFixed(0);
   }
 
   function slugify(s) {
@@ -49,155 +36,220 @@
   }
 
   function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+    var d = document.createElement('div');
+    d.textContent = String(s == null ? '' : s);
+    return d.innerHTML;
   }
 
-  // ---- state -----------------------------------------------------------
+  // ---- state -------------------------------------------------------------
 
-  var state = { filter: 'all', query: '', open: null };
+  var state = {
+    filter: 'all',
+    query: '',
+    sort: 'rank',
+    open: null
+  };
+
+  var filters = [
+    { key: 'all', label: 'All protocols' },
+    { key: 'watchlist', label: 'Watchlist' },
+    { key: 'defi', label: 'DeFi' },
+    { key: 'lending', label: 'Lending' },
+    { key: 'dex', label: 'DEX' },
+    { key: 'bridge', label: 'Bridge' },
+    { key: 'other', label: 'Other' }
+  ];
+
+  // ---- rendering: board ---------------------------------------------------
+
+  function categoryOf(row) {
+    var c = String(row.category || 'other').toLowerCase();
+    if (c === 'lending' || c === 'dex' || c === 'bridge' || c === 'defi') return c;
+    return 'other';
+  }
 
   function visibleRows() {
     var q = state.query.trim().toLowerCase();
-    return rows.filter(function (r) {
+    var out = rows.filter(function (r) {
       if (state.filter === 'watchlist' && !r.watchlist) return false;
-      if (state.filter === 'top' && r.rank > 10) return false;
-      if (q &&
-        String(r.name || '').toLowerCase().indexOf(q) < 0 &&
-        String(r.slug || '').toLowerCase().indexOf(q) < 0 &&
-        String(r.category || '').toLowerCase().indexOf(q) < 0) return false;
-      return true;
+      if (state.filter !== 'all' && state.filter !== 'watchlist' && categoryOf(r) !== state.filter) return false;
+      if (!q) return true;
+      return (r.slug || '').toLowerCase().indexOf(q) >= 0 ||
+        (r.name || '').toLowerCase().indexOf(q) >= 0;
     });
+    if (state.sort === 'value') {
+      out.sort(function (a, b) { return b.implied_value_usd - a.implied_value_usd; });
+    } else if (state.sort === 'name') {
+      out.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+    }
+    return out;
   }
-
-  // ---- board -----------------------------------------------------------
 
   function renderBoard() {
     app.innerHTML = '';
     var list = visibleRows();
 
     if (!list.length) {
-      app.appendChild(el('p', { class: 'empty', text: 'No protocol matches that filter.' }));
+      app.appendChild(el('p', 'empty', 'No protocol matches this filter.'));
       return;
     }
 
-    var head = el('tr', {}, [
-      el('th', { text: '#' }),
-      el('th', { text: 'Protocol' }),
-      el('th', { class: 'num', text: 'Implied value' }),
-      el('th', { text: 'Category' }),
-      el('th', { text: 'Farm plan' })
-    ]);
-    var thead = el('thead', {}, [head]);
-    var tbody = el('tbody');
+    var head = el('div', 'row head');
+    head.appendChild(el('span', 'c-rank', '#'));
+    head.appendChild(el('span', 'c-name', 'Protocol'));
+    head.appendChild(el('span', 'c-cat', 'Category'));
+    head.appendChild(el('span', 'c-tvl', 'TVL'));
+    head.appendChild(el('span', 'c-val', 'Implied value'));
+    head.appendChild(el('span', 'c-farm', 'Farm plan'));
+    app.appendChild(head);
 
     list.forEach(function (r) {
-      var slug = r.slug || slugify(r.name);
-      var tr = el('tr', { class: 'row' + (state.open === slug ? ' open' : ''), onclick: function () { toggle(slug); } }, [
-        el('td', { class: 'rank', text: String(r.rank) }),
-        el('td', {}, [
-          el('span', { class: 'name', text: r.name || slug }),
-          r.watchlist ? el('span', { class: 'tag', text: 'watchlist' }) : null
-        ]),
-        el('td', { class: 'num', text: money(r.implied_value_usd) }),
-        el('td', { text: r.category || '—' }),
-        el('td', { class: 'steps', text: (r.farm_steps || []).length + ' steps' })
-      ]);
-      tbody.appendChild(tr);
-    });
+      var row = el('div', 'row' + (r.watchlist ? ' watch' : '') + (state.open === r.slug ? ' open' : ''));
+      row.dataset.slug = r.slug;
 
-    var table = el('table', {}, [thead, tbody]);
-    app.appendChild(table);
+      var rankCell = el('span', 'c-rank', String(r.rank));
+      if (r.watchlist) rankCell.appendChild(el('i', 'dot', '●'));
+      row.appendChild(rankCell);
+
+      var nameCell = el('span', 'c-name');
+      nameCell.appendChild(el('strong', null, r.name || r.slug));
+      nameCell.appendChild(el('small', 'slug', r.slug));
+      row.appendChild(nameCell);
+
+      row.appendChild(el('span', 'c-cat', r.category || 'other'));
+      row.appendChild(el('span', 'c-tvl', money(r.tvl_usd || 0)));
+      row.appendChild(el('span', 'c-val', money(r.implied_value_usd)));
+
+      var farmCell = el('span', 'c-farm');
+      var steps = r.farm_steps || [];
+      farmCell.textContent = steps.length + ' steps';
+      row.appendChild(farmCell);
+
+      row.addEventListener('click', function () { toggleRow(r.slug); });
+      app.appendChild(row);
+    });
   }
 
-  // ---- drawer ----------------------------------------------------------
+  // ---- rendering: drawer -------------------------------------------------
 
-  var drawer = document.getElementById('drawer');
-  var backdrop = document.getElementById('backdrop');
-
-  function toggle(slug) {
+  function toggleRow(slug) {
     state.open = state.open === slug ? null : slug;
     renderBoard();
-    if (state.open && drawer) renderDrawer(slug);
-    if (state.open && backdrop) backdrop.className = 'show';
-    if (!state.open && drawer) drawer.className = '';
+    renderDrawer();
   }
 
-  function renderDrawer(slug) {
+  function renderDrawer() {
+    var drawer = document.getElementById('drawer');
     if (!drawer) return;
     drawer.innerHTML = '';
-    var r = rows.filter(function (x) { return (x.slug || slugify(x.name)) === slug; })[0];
+    if (!state.open) {
+      drawer.appendChild(el('p', 'hint', 'Pick a protocol to read its farm plan.'));
+      return;
+    }
+    var r = rows.filter(function (x) { return x.slug === state.open; })[0];
     if (!r) return;
 
+    var card = el('div', 'card');
+    card.appendChild(el('h2', null, r.name || r.slug));
+    card.appendChild(el('p', 'sub', r.slug + ' · rank ' + r.rank + ' · ' + (r.category || 'other')));
+
+    var stats = el('div', 'stats');
+    stats.appendChild(stat('Implied value', money(r.implied_value_usd)));
+    stats.appendChild(stat('TVL', money(r.tvl_usd || 0)));
+    stats.appendChild(stat('Age', (r.age_days || 0) + ' days'));
+    stats.appendChild(stat('Watchlist', r.watchlist ? 'yes' : 'no'));
+    card.appendChild(stats);
+
+    var h = el('h3', null, 'Farm plan');
+    card.appendChild(h);
     var steps = r.farm_steps || [];
-    var body = el('div', { class: 'drawer-body' }, [
-      el('h2', { text: r.name || r.slug }),
-      el('p', { class: 'sub', text: (r.category || 'protocol') + ' · rank ' + r.rank + ' · ' + money(r.implied_value_usd) }),
-      el('h3', { text: 'Farm plan' }),
-      el('ol', { class: 'plan' }, steps.map(function (s, i) {
-        return el('li', {}, [
-          el('span', { class: 'step-no', text: String(i + 1) }),
-          el('span', { class: 'step-text', html: esc(s) })
-        ]);
-      }))
-    ]);
-    drawer.appendChild(body);
-    var close = el('button', { class: 'close', text: 'Close', onclick: function () { toggle(slug); } });
-    drawer.appendChild(close);
+    steps.forEach(function (s, i) {
+      var li = el('li', null, (i + 1) + '. ' + s));
+      card.appendChild(li);
+    });
+    if (!steps.length) card.appendChild(el('p', 'empty', 'No plan published.'));
+
+    var note = el('p', 'note', 'Implied value is this board\'s own claim from the snapshot record; it is not a prediction of issuance.');
+    card.appendChild(note);
+
+    drawer.appendChild(card);
   }
 
-  // ---- controls --------------------------------------------------------
+  function stat(label, value) {
+    var box = el('div', 'stat');
+    box.appendChild(el('span', 'k', label));
+    box.appendChild(el('span', 'v', value));
+    return box;
+  }
 
-  function wireControls() {
+  // ---- rendering: model card ---------------------------------------------
+
+  function renderModel() {
+    var host = document.getElementById('model');
+    if (!host) return;
+    host.innerHTML = '';
+    var m = model;
+    if (!m) return;
+    var items = [
+      ['Snapshot', m.snapshot || '—'],
+      ['Protocols', String(m.protocols || 0)],
+      ['Ranked', String(m.ranked || 0)],
+      ['Watchlist', String(m.watchlist || 0)],
+      ['Value basis', m.value_basis || 'record'],
+      ['Farm plan', m.farm_basis || 'record']
+    ];
+    items.forEach(function (kv) {
+      var d = el('div', 'mrow');
+      d.appendChild(el('span', 'k', kv[0]));
+      d.appendChild(el('span', 'v', kv[1]));
+      host.appendChild(d);
+    });
+  }
+
+  // ---- controls ----------------------------------------------------------
+
+  function renderControls() {
+    var bar = document.getElementById('controls');
+    if (!bar) return;
+    bar.innerHTML = '';
+
+    filters.forEach(function (f) {
+      var b = el('button', 'chip' + (state.filter === f.key ? ' on' : ''), f.label);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        state.filter = f.key;
+        renderControls();
+        renderBoard();
+      });
+      bar.appendChild(b);
+    });
+
     var search = document.getElementById('search');
     if (search) {
+      search.value = state.query;
       search.addEventListener('input', function () {
-        state.query = search.value || '';
+        state.query = search.value;
         renderBoard();
       });
     }
 
-    var filters = document.querySelectorAll('.filter');
-    Array.prototype.forEach.call(filters, function (btn) {
-      btn.addEventListener('click', function () {
-        state.filter = btn.getAttribute('data-filter') || 'all';
-        Array.prototype.forEach.call(filters, function (b) { b.className = 'filter'; });
-        btn.className = 'filter active';
+    var sortSel = document.getElementById('sort');
+    if (sortSel) {
+      sortSel.value = state.sort;
+      sortSel.addEventListener('change', function () {
+        state.sort = sortSel.value;
         renderBoard();
       });
-    });
-
-    if (backdrop) backdrop.addEventListener('click', function () {
-      if (state.open) toggle(state.open);
-    });
-
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && state.open) toggle(state.open);
-    });
+    }
   }
 
-  // ---- model card ------------------------------------------------------
-
-  function renderModel() {
-    var card = document.getElementById('model-card');
-    if (!card) return;
-    var bits = [];
-    if (model.description) bits.push(model.description);
-    if (model.formula) bits.push(model.formula);
-    if (model.caveat) bits.push(model.caveat);
-    card.innerHTML = '';
-    bits.forEach(function (b) {
-      card.appendChild(el('p', { class: 'model-line', text: b }));
-    });
-  }
-
-  // ---- boot ------------------------------------------------------------
+  // ---- boot --------------------------------------------------------------
 
   function boot() {
-    wireControls();
-    renderModel();
+    renderControls();
     renderBoard();
+    renderDrawer();
+    renderModel();
   }
 
   if (document.readyState === 'loading') {
