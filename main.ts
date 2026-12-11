@@ -23,80 +23,241 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
+// ---- snapshot parsing ---------------------------------------------------
+
+interface Protocol {
+  name?: string;
+  symbol?: string;
+  tvlUsd?: number;
+  fdvUsd?: number;
+  fdv?: number;
+  volume24hUsd?: number;
+  volume?: number;
+  feeUsd24h?: number;
+  fees24h?: number;
+  revenueUsd24h?: number;
+  revenue24h?: number;
+  incentivesUsd24h?: number;
+  emissions?: number;
+  emissionsUsd24h?: number;
+  tvlChange7d?: number;
+  tvlChange30d?: number;
+  stakingApr?: number;
+  apr?: number;
+  liquidityUsd?: number;
+  holders?: number;
+  transactions?: number;
+  txCount?: number;
+  activeUsers?: number;
+  users?: number;
+  githubStars?: number;
+  githubCommits?: number;
+  commitCount?: number;
+  contributors?: number;
+  ageDays?: number;
+  ageMonths?: number;
+  launchAgeDays?: number;
+  launchedAt?: string;
+  category?: string;
+  chain?: string;
+  tokenLaunched?: boolean;
+  hasToken?: boolean;
+  token?: boolean;
+  description?: string;
+  tags?: string[];
+}
+
 interface Snapshot {
-  protocols?: Record<string, unknown>;
-  protocols_list?: Array<Record<string, unknown>>;
+  protocols?: Protocol[];
+  protocolsList?: Protocol[];
+  data?: { protocols?: Protocol[] };
+  timestamp?: string;
+  generatedAt?: string;
 }
 
-interface Row {
-  slug: string;
+function num(v: unknown): number {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  return Number.isFinite(n) ? n : 0;
+}
+
+function parseSnapshot(raw: string): Snapshot {
+  const parsed = JSON.parse(raw) as Snapshot;
+  const list = parsed.protocols ?? parsed.protocolsList ?? parsed.data?.protocols ?? [];
+  return { protocols: Array.isArray(list) ? list : [] };
+}
+
+function hasToken(p: Protocol): boolean {
+  return p.tokenLaunched === true || p.hasToken === true || p.token === true;
+}
+
+// ---- scoring model ------------------------------------------------------
+
+function pick(p: Protocol, keys: string[]): number {
+  for (const k of keys) {
+    const v = (p as unknown as Record<string, unknown>)[k];
+    if (v !== undefined && v !== null && String(v).trim() !== '') return num(v);
+  }
+  return 0;
+}
+
+function impliedValue(p: Protocol): number {
+  const tvl = pick(p, ['tvlUsd', 'tvl', 'totalValueLockedUsd']);
+  const fdv = pick(p, ['fdvUsd', 'fdv', 'fullyDilutedValueUsd']);
+  const fees = pick(p, ['feeUsd24h', 'fees24h', 'revenueUsd24h', 'revenue24h', 'feesUsd']);
+  const incentives = pick(p, ['incentivesUsd24h', 'incentives', 'emissionsUsd24h', 'emissions']);
+  const annualizedFees = fees * 365;
+  const annualizedIncentives = incentives * 365;
+  let value = tvl;
+  if (fdv > 0) value = Math.max(value, fdv);
+  if (annualizedFees > 0) {
+    const feeMultiple = Math.min(20, Math.max(1, annualizedFees / Math.max(1, tvl)));
+    value = Math.max(value, tvl * (0.5 + 0.05 * feeMultiple));
+  }
+  if (annualizedIncentives > 0) {
+    const incentiveDrag = Math.min(0.4, annualizedIncentives / Math.max(1, annualizedFees + annualizedIncentives));
+    value *= (1 - incentiveDrag);
+  }
+  return Math.round(value);
+}
+
+function confidence(p: Protocol): number {
+  const tvl = pick(p, ['tvlUsd', 'tvl']);
+  const fees = pick(p, ['feeUsd24h', 'fees24h', 'revenueUsd24h', 'revenue24h']);
+  const holders = pick(p, ['holders', 'holderCount']);
+  const tx = pick(p, ['transactions', 'txCount', 'txs24h']);
+  const age = pick(p, ['ageDays', 'launchAgeDays'], []);
+  let score = 0.25;
+  if (tvl > 0) score += 0.2;
+  if (tvl >= 1_000_000) score += 0.1;
+  if (fees > 0) score += 0.15;
+  if (holders > 0) score += 0.1;
+  if (tx > 0) score += 0.1;
+  if (age > 30) score += 0.1;
+  return Math.min(0.99, score);
+}
+
+function farmPlan(p: Protocol): string {
+  const tvl = pick(p, ['tvlUsd', 'tvl']);
+  const fees = pick(p, ['feeUsd24h', 'fees24h', 'revenueUsd24h', 'revenue24h']);
+  const incentives = pick(p, ['incentivesUsd24h', 'incentives', 'emissionsUsd24h', 'emissions']);
+  const apr = pick(p, ['stakingApr', 'apr']);
+  const cat = String(p.category ?? '').toLowerCase();
+  const parts: string[] = [];
+  if (fees > 0 && incentives <= fees) {
+    parts.push('Deposit now and stake to capture fee yield before any token airdrop.');
+  } else if (incentives > fees && incentives > 0) {
+    parts.push('Farm the emissions now, exit before emissions halve.');
+  } else if (tvl >= 1_000_000) {
+    parts.push('Wait for the token announcement, then claim the likely retroactive airdrop.');
+  } else if (apr > 0) {
+    parts.push('Stake for the ' + Math.round(apr) + '% APR while the position is still pre-token.');
+  } else {
+    parts.push('Watch only: no fee or emission signal yet.');
+  }
+  if (cat.includes('lending') || cat.includes('liquid')) parts.push('Supply the deepest asset and borrow against it to keep exposure.');
+  if (cat.includes('dex') || cat.includes('swap')) parts.push('Provide liquidity on the most active pool.');
+  if (cat.includes('bridge')) parts.push('Bridge volume through it to farm the bridge rewards.');
+  return parts.join(' ');
+}
+
+function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarData } {
+  const rows: BoardRow[] = (snapshot.protocols ?? [])
+    .filter((p) => !hasToken(p))
+    .map((p) => {
+      const name = String(p.name ?? p.symbol ?? 'unknown').trim() || 'unknown';
+      const implied = impliedValue(p);
+      return {
+        name,
+        symbol: String(p.symbol ?? '').trim(),
+        impliedUsd: implied,
+        confidence: confidence(p),
+        category: String(p.category ?? '').trim(),
+        chain: String(p.chain ?? '').trim(),
+        tvlUsd: pick(p, ['tvlUsd', 'tvl']),
+        plan: farmPlan(p),
+      };
+    })
+    .sort((a, b) => b.impliedUsd - a.impliedUsd || a.name.localeCompare(b.name));
+
+  const board: BoardRow[] = rows.map((r, i) => ({ rank: i + 1, ...r }));
+
+  const watchlist = (snapshot.protocols ?? [])
+    .filter((p) => !hasToken(p))
+    .map((p) => {
+      const tvl = pick(p, ['tvlUsd', 'tvl']);
+      const fees = pick(p, ['feeUsd24h', 'fees24h', 'revenueUsd24h', 'revenue24h']);
+      const holders = pick(p, ['holders']);
+      const score = (tvl > 0 ? 1 : 0) + (fees > 0 ? 1 : 0) + (holders > 0 ? 1 : 0);
+      return {
+        name: String(p.name ?? p.symbol ?? 'unknown').trim() || 'unknown',
+        signal: score >= 3 ? 'strong' : score === 2 ? 'watch' : 'early',
+        why: score >= 3 ? 'TVL, fees and holders all present.' : 'Partial signal; re-check weekly.',
+      };
+    })
+    .sort((a, b) => (a.signal === 'strong' ? -1 : 1) - (b.signal === 'strong' ? -1 : 1) || a.name.localeCompare(b.name))
+    .slice(0, 8);
+
+  const radar: RadarData = {
+    model: {
+      description: 'Implied value = max(TVL, FDV) scaled by annualized fee yield, discounted by emission drag; confidence blends TVL, fees, holders, activity and age.',
+    },
+    watchlist,
+    rows: board,
+  };
+  return { board, radar };
+}
+
+interface BoardRow {
+  rank: number;
   name: string;
-  implied_value_usd: number;
+  symbol?: string;
+  impliedUsd: number;
   confidence: number;
-  state: string;
-  farm_plan: string;
+  category?: string;
+  chain?: string;
+  tvlUsd?: number;
+  plan: string;
 }
 
-function num(v: unknown, fallback = 0): number {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : fallback;
+interface RadarData {
+  model: { description: string };
+  watchlist: { name: string; signal: string; why: string }[];
+  rows: BoardRow[];
 }
 
-function str(v: unknown, fallback = ''): string {
-  return typeof v === 'string' && v.length > 0 ? v : fallback;
+function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (!board.length) return 'empty board: no pre-token protocols scored';
+  const src = (snapshot.protocols ?? []).filter((p) => !hasToken(p)).length;
+  if (board.length !== src) return 'board row count does not match pre-token protocol count';
+  for (let i = 0; i < board.length; i++) {
+    const r = board[i]!;
+    if (r.rank !== i + 1) return `row ${i + 1} rank mismatch`;
+    if (!r.name) return `row ${i + 1} missing name`;
+    if (!Number.isFinite(r.impliedUsd)) return `row ${i + 1} missing implied value`;
+    if (!Number.isFinite(r.confidence)) return `row ${i + 1} missing confidence`;
+    if (!r.plan) return `row ${i + 1} missing farm plan`;
+  }
+  return null;
 }
 
-function slugOf(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'protocol';
+function dataScript(radar: RadarData): string {
+  return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }
 
-function scoreOne(name: string, p: Record<string, unknown>): Row {
-  const tvl = num(p.tvl_usd);
-  const fees = num(p.fees_24h_usd);
-  const tvlWeight = tvl > 0 ? Math.log10(tvl + 1) : 0;
-  const feeWeight = fees > 0 ? Math.log10(fees + 1) : 0;
-  const implied = Math.round((tvlWeight * 4200 + feeWeight * 900) * 100) / 100;
-  const confidence = Math.min(0.95, 0.35 + tvlWeight * 0.08 + feeWeight * 0.05);
-  const state = str(p.state, 'unknown');
-  const farmPlan = fees > 0
-    ? `Farm fees first: stake the LP that earns ${Math.round(fees)} USD/day, compound weekly, and exit before emissions cut.`
-    : 'No fee flow yet: watch the gauge, add liquidity only after the first fee tick, and keep capital ready for the snapshot refresh.';
-  return { slug: slugOf(name), name, implied_value_usd: implied, confidence, state, farm_plan: farmPlan };
-}
+// ---- main ---------------------------------------------------------------
 
-function parseSnapshot(raw: string): Array<Record<string, unknown>> {
-  const snap = JSON.parse(raw) as Snapshot;
-  const list = Array.isArray(snap.protocols_list)
-    ? snap.protocols_list
-    : snap.protocols && typeof snap.protocols === 'object'
-      ? Object.values(snap.protocols)
-      : [];
-  return list
-    .filter((p) => p && typeof p === 'object' && str(p.name) !== '')
-    .map((p) => ({ name: str(p.name), ...p }));
-}
-
-const protocols = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const board: Row[] = protocols
-  .map((p) => scoreOne(str(p.name), p))
-  .sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
-
-if (board.length === 0) {
-  process.stderr.write('token radar: snapshot carried no protocols\n');
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+const { board, radar } = buildRadar(snapshot);
+const issue = boardIssue(board, snapshot);
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
 }
 
 mkdirSync(out, { recursive: true });
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-
-const radar = {
-  generated: 'token-radar-01',
-  count: board.length,
-  total_implied: board.reduce((s, r) => s + r.implied_value_usd, 0),
-  top: board.slice(0, 5).map((r) => ({ slug: r.slug, implied_value_usd: r.implied_value_usd })),
-};
-writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
+writeFileSync(join(out, 'data.js'), dataScript(radar));
 
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
@@ -105,10 +266,9 @@ function copyFiles(from: string, to: string): string[] {
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
-    if (statSync(src).isFile()) {
-      copyFileSync(src, join(to, name));
-      copied.push(name);
-    }
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(to, name));
+    copied.push(name);
   }
   return copied;
 }
@@ -117,5 +277,3 @@ copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 
 const dossier = buildDossier(join(here, 'dashboard'), { text_max_bytes: 65_536 });
 writeFileSync(join(out, 'dossier.json'), dossier);
-
-process.stdout.write(`token radar: ${board.length} protocols ranked, board written to ${out}\n`);

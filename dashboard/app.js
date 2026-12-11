@@ -14,52 +14,70 @@
     return n;
   }
 
-  function card(k, v) {
-    var c = el('div', { class: 'card' });
-    c.appendChild(el('div', { class: 'k' }, k));
-    c.appendChild(el('div', { class: 'v' }, v));
-    return c;
+  function money(v) {
+    if (v == null) return '—';
+    return usd.format(v);
   }
 
-  function row(r) {
-    var tr = el('tr');
-    tr.appendChild(el('td', { class: 'slug' }, r.slug));
-    tr.appendChild(el('td', {}, r.name));
-    tr.appendChild(el('td', {}, usd.format(r.implied_value_usd)));
-    tr.appendChild(el('td', {}, Math.round(r.confidence * 100) + '%'));
-    tr.appendChild(el('td', {}, el('span', { class: 'state' }, r.state)));
-    tr.appendChild(el('td', { class: 'plan' }, r.farm_plan));
-    return tr;
+  function build() {
+    var main = document.getElementById('board');
+    main.textContent = '';
+    main.setAttribute('aria-busy', 'false');
+
+    main.appendChild(el('h1', null, 'Token Launch Radar'));
+    main.appendChild(el('p', { class: 'sub' }, 'Pre-token protocols ranked by implied token value, with a farm plan each.'));
+
+    var model = DATA.model || {};
+    var mp = el('div', { class: 'panel' });
+    mp.appendChild(el('h2', null, 'Model'));
+    mp.appendChild(el('p', { class: 'model' }, model.description || 'Scored from the sealed snapshot.'));
+    main.appendChild(mp);
+
+    var watch = DATA.watchlist || [];
+    if (watch.length) {
+      var wp = el('div', { class: 'panel' });
+      wp.appendChild(el('h2', null, 'Watchlist'));
+      var wt = el('table');
+      wt.appendChild(el('tr', null, ['Protocol', 'Signal', 'Why'].map(function (h) { return el('th', null, h); })));
+      watch.forEach(function (w) {
+        var tr = el('tr');
+        tr.appendChild(el('td', null, w.name || '—'));
+        tr.appendChild(el('td', null, w.signal || '—'));
+        tr.appendChild(el('td', { class: 'plan' }, w.why || ''));
+        wt.appendChild(tr);
+      });
+      wp.appendChild(wt);
+      main.appendChild(wp);
+    }
+
+    board = DATA.rows || [];
+    if (!board.length) {
+      main.appendChild(el('p', { class: 'sub' }, 'No pre-token protocols in this snapshot.'));
+      return;
+    }
+
+    var bp = el('div', { class: 'panel' });
+    bp.appendChild(el('h2', null, 'Board'));
+    var t = el('table');
+    var head = el('tr');
+    ['#', 'Protocol', 'Implied value', 'Confidence', 'Farm plan'].forEach(function (h, i) {
+      head.appendChild(el('th', { class: i === 0 || i === 2 || i === 3 ? 'num' : '' }, h));
+    });
+    t.appendChild(head);
+    board.forEach(function (r) {
+      var tr = el('tr');
+      tr.appendChild(el('td', { class: 'rank' }, String(r.rank)));
+      tr.appendChild(el('td', null, r.name || '—'));
+      tr.appendChild(el('td', { class: 'num' }, money(r.impliedUsd)));
+      tr.appendChild(el('td', { class: 'num' }, (r.confidence != null ? (Math.round(r.confidence * 100)) + '%' : '—')));
+      tr.appendChild(el('td', { class: 'plan' }, r.plan || ''));
+      t.appendChild(tr);
+    });
+    bp.appendChild(t);
+    main.appendChild(bp);
+
+    main.appendChild(el('footer', null, 'Implied value is this entry\'s own claim from the sealed snapshot; not a make.fun claim.'));
   }
 
-  var main = document.getElementById('board');
-  main.setAttribute('aria-busy', 'false');
-
-  var head = el('h1', {}, 'Token Radar');
-  main.appendChild(head);
-  main.appendChild(el('p', { class: 'sub' }, 'Pre-token protocols ranked by implied value if the record stayed as it is.'));
-
-  var cards = el('div', { class: 'cards' });
-  cards.appendChild(card('Protocols', String(DATA.count)));
-  cards.appendChild(card('Implied total', usd.format(DATA.total_implied)));
-  (DATA.top || []).forEach(function (t) {
-    cards.appendChild(card(t.slug, usd.format(t.implied_value_usd)));
-  });
-  main.appendChild(cards);
-
-  var table = el('table', {});
-  var thead = el('thead', {}, el('tr', {}, [
-    el('th', {}, 'Slug'),
-    el('th', {}, 'Protocol'),
-    el('th', {}, 'Implied'),
-    el('th', {}, 'Confidence'),
-    el('th', {}, 'State'),
-    el('th', {}, 'Farm plan')
-  ]));
-  table.appendChild(thead);
-  var tbody = el('tbody', {});
-  board.forEach(function (r) { tbody.appendChild(row(r)); });
-  table.appendChild(tbody);
-  main.appendChild(table);
-  main.appendChild(el('p', { class: 'sub' }, 'Static page: no network, no framework, data from /output/data.js.'));
-}());
+  build();
+})();
