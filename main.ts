@@ -8,6 +8,8 @@ import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.t
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
+
+/** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
@@ -61,7 +63,7 @@ copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   text_max_bytes: TEXT_MAX_BYTES,
   screenshots: SCREENSHOT_CAPS,
-  dashboard: { max_files: 400, max_bytes: 4_194_304 },
+  image_name: IMAGE_NAME,
 }));
 
-process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
+process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
