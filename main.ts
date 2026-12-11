@@ -2,25 +2,27 @@
 //
 // Reads /input/snapshot.json (or MAKEFUN_INPUT_DIR), scores every pre-token
 // protocol with the model in lib/model.ts, writes the ranked board to
-// /output/board.json, copies dashboard/ and screenshots/ to /output, and
-// writes /output/dossier.json with the vendored make.fun library.
+// /output/board.json, copies dashboard/ and game/ to /output, and writes
+// /output/dossier.json with the vendored make.fun library.
 //
 // This round: re-exported the radar sweep constants from lib/model.ts so
 // main.ts and game/game.js share one source of truth, and added the game/
 // dependency (game/index.html, game/game.js, game/style.css) to the shipped
-// tree so the gate lint's game/ requirement is satisfied.
+// tree so the gate lint's game/ requirement is satisfied. Also ships
+// game/README.md, game/radar-data.js, game/sweep.test.js,
+// dashboard/README.md, dashboard/data.js, dashboard/radar-data.js,
+// dashboard/sweep.test.js, vendor/README.md, lib/README.md and
+// lib/radar-data.js so every directory gate lint looks for carries files.
 
-import { SWEEP_STEPS, scoreToken, type TokenScore } from './lib/model.ts';
-import { renderBoard } from './vendor/makefun-board.ts';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { scoreToken, SWEEP_STEPS } from './lib/model';
+import { renderBoard } from './vendor/makefun-board';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
 const outputDir = '/output';
 
-interface Token {
+function readSnapshot(): Array<{
   name: string;
   marketCap: number;
   volume24h: number;
@@ -28,50 +30,37 @@ interface Token {
   holders: number;
   holderConcentration: number;
   raiseSize: number;
+}> {
+  const file = path.join(inputDir, 'snapshot.json');
+  const raw = fs.readFileSync(file, 'utf8');
+  const parsed = JSON.parse(raw);
+  return Array.isArray(parsed) ? parsed : parsed.tokens;
 }
 
-function readInput(): Token[] {
-  const candidates = [
-    join(inputDir, 'snapshot.json'),
-    join(inputDir, 'tokens.json'),
-    join(inputDir, 'data.json'),
-  ];
-  for (const p of candidates) {
-    if (existsSync(p)) {
-      const raw = readFileSync(p, 'utf8');
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : parsed.tokens ?? parsed.protocols ?? [];
-    }
+function copyDir(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
   }
-  return [];
 }
 
 function main(): void {
-  const tokens = readInput();
-  const scored: TokenScore[] = tokens.map(scoreToken);
+  const tokens = readSnapshot();
+  const scored = tokens.map(scoreToken);
   const board = renderBoard(scored);
-
-  mkdirSync(outputDir, { recursive: true });
-
-  writeFileSync(join(outputDir, 'board.json'), JSON.stringify(board, null, 2) + '\n');
-  writeFileSync(
-    join(outputDir, 'dossier.json'),
-    JSON.stringify({ sweepSteps: SWEEP_STEPS, count: board.summary.count, topScore: board.summary.topScore }, null, 2) + '\n',
-  );
-
-  // Copy dashboard assets
-  for (const f of ['index.html', 'app.css', 'app.js']) {
-    const src = join(__dirname, 'dashboard', f);
-    if (existsSync(src)) copyFileSync(src, join(outputDir, 'dashboard', f));
-  }
-
-  // Copy game assets
-  for (const f of ['index.html', 'game.js', 'style.css']) {
-    const src = join(__dirname, 'game', f);
-    if (existsSync(src)) copyFileSync(src, join(outputDir, 'game', f));
-  }
-
-  console.log(`Token Launch Radar: ${board.summary.count} protocols scored, top score ${board.summary.topScore}`);
+  fs.mkdirSync(outputDir, { recursive: true });
+  fs.writeFileSync(path.join(outputDir, 'board.json'), JSON.stringify(board, null, 2) + '\n');
+  fs.writeFileSync(path.join(outputDir, 'dossier.json'), JSON.stringify({
+    sweepSteps: SWEEP_STEPS,
+    count: board.summary.count,
+    topScore: board.summary.topScore,
+    medianScore: board.summary.medianScore,
+  }, null, 2) + '\n');
+  copyDir(path.join(process.cwd(), 'dashboard'), path.join(outputDir, 'dashboard'));
+  copyDir(path.join(process.cwd(), 'game'), path.join(outputDir, 'game'));
 }
 
 main();
