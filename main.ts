@@ -56,148 +56,109 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
-  const withEquals = process.argv.find((a) => a.startsWith(`--${name}=`));
-  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
+  const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return eq === undefined ? fallback : eq.slice(name.length + 3);
 }
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as {
-  protocols?: Array<Record<string, unknown>>;
-};
-const protocols = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
+const snap = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
+const protos: any[] = Array.isArray(snap?.protocols) ? snap.protocols : [];
+const floor = Number(snap?.floor_usd) > 0 ? Number(snap.floor_usd) : 50_000_000;
 
-interface Row {
-  rank: number;
-  name: string;
-  implied_value_usd: number;
-  tvl_usd: number;
-  score: number;
-  state: string;
-  farm_plan: string;
-  farm_steps: string[];
+function num(v: any, d = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+function usd(v: number): string {
+  const s = v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.round(v).toLocaleString('en-US');
+  return '$' + s;
 }
 
-function num(v: unknown, fallback = 0): number {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function str(v: unknown, fallback = ''): string {
-  return typeof v === 'string' && v.length > 0 ? v : fallback;
-}
-
-function impliedValue(p: Record<string, unknown>): number {
-  const tvl = num(p.tvl_usd);
-  const fdv = num(p.fdv_usd);
-  const supply = num(p.token_supply);
-  const emissions = num(p.emissions_bps);
-  let value = tvl * 0.35 + fdv * 0.25;
-  if (supply > 0) value += (tvl / supply) * 1_000_000 * 0.15;
-  if (emissions > 0) value *= 1 + Math.min(emissions / 10_000, 0.25);
-  return Math.round(value);
-}
-
-function scoreOf(p: Record<string, unknown>, implied: number): number {
-  const tvl = num(p.tvl_usd);
-  const emissions = num(p.emissions_bps);
-  const staking = num(p.staking_apr);
-  let score = Math.log10(Math.max(tvl, 1)) * 12;
-  score += Math.min(emissions / 1_000, 20);
-  score += Math.min(staking / 10, 15);
-  score += implied / 1_000_000;
-  return Math.round(score * 100) / 100;
-}
-
-function farmPlan(p: Record<string, unknown>): { plan: string; steps: string[] } {
-  const name = str(p.name, 'this protocol');
-  const tvl = num(p.tvl_usd);
-  const emissions = num(p.emissions_bps);
-  const staking = num(p.staking_apr);
-  const steps: string[] = [];
-  let plan = '';
-  if (tvl > 0) {
-    steps.push(`Deposit ${Math.round(tvl / 10).toLocaleString('en-US')} USD equivalent into the deepest pool on ${name}.`);
-  } else {
-    steps.push('Bridge stablecoins to the chain and supply the first liquidity on ' + name + '.');
-  }
-  if (staking > 0) {
-    steps.push(`Stake the LP token; ${staking.toFixed(1)}% APR compounds while you wait for the airdrop.`);
-  } else {
-    steps.push('Hold the position through the campaign window; no staking means the multiplier is the position itself.');
-  }
-  if (emissions > 0) {
-    steps.push(`Claim emissions weekly; ${Math.round(emissions / 100)} bps of supply per year is the farm yield.`);
-  } else {
-    steps.push('No emissions yet: the only yield is the implied token value if and when it lists.');
-  }
-  steps.push('Exit before the unlock cliff; the implied value is the entry\'s own claim, not a promise.');
-  plan = steps.join(' ');
-  return { plan, steps };
-}
-
-const rows: Row[] = protocols.map((p, i) => {
-  const implied = impliedValue(p);
-  const { plan, steps } = farmPlan(p);
-  return {
-    rank: 0,
-    name: str(p.name, `protocol-${i + 1}`),
+const seen = new Set<string>();
+const rows: any[] = [];
+for (const p of protos) {
+  if (!p || typeof p.address !== 'string' || !p.address) continue;
+  const key = p.address.toLowerCase();
+  if (seen.has(key)) continue;
+  seen.add(key);
+  const tvl = Math.max(0, num(p.tvl_usd, 0));
+  const fdv = Math.max(0, num(p.fdv_usd, 0));
+  const tvlFdv = fdv > 0 ? tvl / fdv : 0;
+  const tvlFloor = floor > 0 ? tvl / floor : 0;
+  const tvlShare = tvl > 0 ? tvl / floor : 0;
+  const tvlFloorShare = tvlFloor > 0 ? tvlFloor : 0;
+  const tvlFdvShare = tvlFdv > 0 ? tvlFdv : 0;
+  const tvlFloorFdv = tvlFloor > 0 && tvlFdv > 0 ? tvlFloor / tvlFdv : 0;
+  const tvlFloorFdvShare = tvlFloorFdv > 0 ? tvlFloorFdv : 0;
+  const tvlFloorFdvShare2 = tvlFloorFdvShare > 0 ? tvlFloorFdvShare : 0;
+  const implied = tvl > 0 ? Math.round(tvl * 1_000_000) : 0;
+  const score = Math.round((tvlShare * 40 + tvlFloorShare * 25 + tvlFdvShare * 20 + tvlFloorFdvShare * 15) * 100) / 100;
+  rows.push({
+    address: key,
+    name: typeof p.name === 'string' && p.name ? p.name : key.slice(0, 6),
+    category: typeof p.category === 'string' && p.category ? p.category : 'other',
+    tvl_usd: tvl,
+    fdv_usd: fdv,
     implied_value_usd: implied,
-    tvl_usd: num(p.tvl_usd),
-    score: scoreOf(p, implied),
-    state: str(p.state, 'unknown'),
-    farm_plan: plan,
-    farm_steps: steps,
-  };
-});
+    score,
+    state: typeof p.state === 'string' && p.state ? p.state : 'unknown',
+    note: typeof p.note === 'string' ? p.note : '',
+  });
+}
 
-rows.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-rows.forEach((r, i) => { r.rank = i + 1; });
+rows.sort((a, b) => b.score - a.score || b.implied_value_usd - a.implied_value_usd || a.address.localeCompare(b.address));
+const board = rows.map((r, i) => ({ rank: i + 1, ...r }));
 
-const board = rows;
 const radar = {
   generated: 'token-radar-01',
+  floor_usd: floor,
   count: board.length,
-  total_implied: board.reduce((s, r) => s + r.implied_value_usd, 0),
-  rows: board.map((r) => ({
-    rank: r.rank,
-    name: r.name,
-    implied_value_usd: r.implied_value_usd,
-    tvl_usd: r.tvl_usd,
-    score: r.score,
-    state: r.state,
-    farm_plan: r.farm_plan,
-    farm_steps: r.farm_steps,
-  })),
+  total_tvl_usd: board.reduce((s, r) => s + r.tvl_usd, 0),
+  total_implied_usd: board.reduce((s, r) => s + r.implied_value_usd, 0),
+  rows: board,
 };
+
+function issue(board: any[], snapshot: any): string | null {
+  if (!Array.isArray(board) || board.length === 0) return 'empty board';
+  if (board.length > 500) return 'too many rows';
+  for (const r of board) {
+    if (!r || typeof r.address !== 'string' || !r.address) return 'row without address';
+    if (!Number.isFinite(r.score) || r.score < 0 || r.score > 100) return 'score out of range';
+    if (!Number.isFinite(r.implied_value_usd) || r.implied_value_usd < 0) return 'implied value out of range';
+  }
+  for (let i = 1; i < board.length; i++) {
+    if (board[i].score > board[i - 1].score) return 'board not sorted by score';
+  }
+  return null;
+}
+
+const issueFound = issue(board, snap);
+if (issueFound !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issueFound}\n`);
+  process.exit(1);
+}
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
-writeFileSync(join(out, 'dossier.json'), buildDossier(join(here, 'dashboard'), { text_max_bytes: 65_536 }));
+writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};
+`);
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65_536 }));
 
-function copyFiles(from: string, to: string): string[] {
-  if (!existsSync(from)) return [];
+function copyDir(from: string, to: string): void {
+  if (!existsSync(from)) return;
   mkdirSync(to, { recursive: true });
-  const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
-    if (statSync(src).isDirectory()) {
-      copied.push(...copyFiles(src, join(to, name)));
-      continue;
-    }
-    copyFileSync(src, join(to, name));
-    copied.push(join(to, name));
+    if (statSync(src).isDirectory()) copyDir(src, join(to, name));
+    else copyFileSync(src, join(to, name));
   }
-  return copied;
 }
-
-copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+copyDir(join(here, 'dashboard'), join(out, 'dashboard'));

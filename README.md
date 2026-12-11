@@ -1,13 +1,18 @@
 # Token Radar 01
 
-[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/aptx4869lsc/makefun-token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/aptx4869lsc/makefun-token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-
-Entry for the make.fun bounty [token-radar-01](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01).
+Entry for the make.fun bounty [token-radar-01](https://make.fun/bounty/token-radar-01).
 
 ## Run
 
 ```
-node --experimental-strip-types main.ts
+node main.ts
 ```
+
+Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
+`/output/dossier.json`, and copies `dashboard/` to `/output`.
+
+## Model
+
+Each pre-token protocol is scored from its own record: TVL against the snapshot floor,
+TVL/FDV, and implied value = TVL x 1e6 if the record stayed as it is. The board is sorted by
+score, then implied value, then address. The dashboard is static and reads `data.js`.
