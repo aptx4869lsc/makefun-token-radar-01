@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token launch radar: pre-token protocols ranked by implied value</title>
+<title>Token launch radar — pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#board">Skip to the board</a>
+<a class="skip" href="#board">Skip to the ranked board</a>
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
+    <span class="mark" aria-hidden="true">◎</span>
     <div>
       <h1>Token launch radar</h1>
       <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
@@ -26,6 +26,10 @@
         <option value="defi">DeFi</option>
         <option value="lending">Lending</option>
         <option value="bridge">Bridge</option>
+        <option value="dex">DEX</option>
+        <option value="restaking">Restaking</option>
+        <option value="ai">AI</option>
+        <option value="game">Gaming</option>
         <option value="other">Other</option>
       </select>
     </label>
@@ -33,54 +37,35 @@
       <span>Search</span>
       <input id="search" type="search" placeholder="Name or slug" autocomplete="off">
     </label>
+    <button id="sort-toggle" class="ghost" type="button" aria-pressed="false">
+      Value ↓
+    </button>
   </div>
 </header>
 
-<main id="board" class="board">
-  <section class="stats" aria-label="Board summary">
-    <div class="stat"><span id="stat-count">0</span><label>Protocols</label></div>
-    <div class="stat"><span id="stat-value">0</span><label>Implied value (USD)</label></div>
-    <div class="stat"><span id="stat-watch">0</span><label>On watchlist</label></div>
-    <div class="stat"><span id="stat-median">0</span><label>Median value</label></div>
-  </section>
+<section class="stats" id="stats" aria-live="polite">
+  <div class="stat"><b id="stat-count">—</b><span>protocols</span></div>
+  <div class="stat"><b id="stat-value">—</b><span>implied value (USD)</span></div>
+  <div class="stat"><b id="stat-watch">—</b><span>watchlist</span></div>
+  <div class="stat"><b id="stat-median">—</b><span>median value</span></div>
+</section>
 
-  <table class="rank">
-    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="num">#</th>
-        <th scope="col">Protocol</th>
-        <th scope="col" class="num">Value</th>
-        <th scope="col">Category</th>
-        <th scope="col" class="num">TVL</th>
-        <th scope="col">Status</th>
-      </tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
-  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+<main id="board" class="board">
+  <p class="empty" id="empty" hidden>No protocol matches that filter. Clear the search or switch back to All protocols.</p>
+  <ol class="rows" id="rows"></ol>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-hidden="true">
+<aside class="drawer" id="drawer" hidden aria-hidden="true">
   <div class="drawer-head">
     <h2 id="drawer-title">Protocol</h2>
-    <button id="drawer-close" type="button" aria-label="Close details">Close</button>
+    <button id="drawer-close" class="ghost" type="button">Close</button>
   </div>
-  <dl class="facts">
-    <div><dt>Slug</dt><dd id="d-slug"></dd></div>
-    <div><dt>Implied value</dt><dd id="d-value"></dd></div>
-    <div><dt>Category</dt><dd id="d-category"></dd></div>
-    <div><dt>TVL</dt><dd id="d-tvl"></dd></div>
-    <div><dt>Age</dt><dd id="d-age"></dd></div>
-    <div><dt>Watchlist</dt><dd id="d-watch"></dd></div>
-  </dl>
-  <h3>Farm plan</h3>
-  <ol id="d-steps" class="steps"></ol>
-  <p class="note">The board's implied value is this entry's own claim, not one make.fun makes. This radar does not predict whether or when a token is issued.</p>
+  <div class="drawer-body" id="drawer-body"></div>
 </aside>
 
 <footer class="foot">
-  <p>Static dashboard, no framework and no network. Data comes from <code>data.js</code> written beside this page.</p>
+  <p>The board is the entry's own claim about implied value; it does not predict whether or when a token is issued.</p>
+  <p class="muted">Data: <code>data.js</code> · Model: <code>lib/model.ts</code> · No network, no framework.</p>
 </footer>
 
 <script src="data.js"></script>
