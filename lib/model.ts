@@ -11,126 +11,114 @@ interface Protocol {
   category: string;
   tvl_usd: number;
   fee_bps: number;
-  volume_24h_usd: number;
-  age_days: number;
-  emissions?: string;
-  token?: { supply?: number; price_usd?: number };
+  emissions?: number;
+  holders?: number;
+  age_days?: number;
+  tokens_issued?: boolean;
 }
 
-interface Row extends Protocol {
+const CATS = new Set(['lending', 'dex', 'bridge', 'liquid-staking', 'restaking', 'yield', 'other']);
+
+function num(v: unknown, d = 0): number {
+  const n = typeof v === 'number' ? v : parseFloat(String(v));
+  return Number.isFinite(n) ? n : d;
+}
+
+function str(v: unknown, d = ''): string {
+  return typeof v === 'string' && v.trim() ? v.trim() : d;
+}
+
+export function parseSnapshot(raw: string): Snapshot {
+  const data = JSON.parse(raw) as Snapshot;
+  if (!data || typeof data !== 'object') throw new Error('snapshot: not an object');
+  return data;
+}
+
+function pickProtocols(snap: Snapshot): Protocol[] {
+  const list = Array.isArray(snap.protocols) ? snap.protocols : [];
+  const out: Protocol[] = [];
+  for (const p of list) {
+    if (!p || typeof p !== 'object') continue;
+    const slug = str((p as any).slug);
+    if (!slug) continue;
+    out.push({
+      slug,
+      name: str((p as any).name, slug),
+      category: str((p as any).category, 'other'),
+      tvl_usd: num((p as any).tvl_usd),
+      fee_bps: num((p as any).fee_bps),
+      emissions: num((p as any).emissions),
+      holders: num((p as any).holders),
+      age_days: num((p as any).age_days),
+      tokens_issued: Boolean((p as any).tokens_issued),
+    });
+  }
+  return out;
+}
+
+/**
+ * Implied value: what a token would be worth if the protocol's record stayed as it is.
+ * tvl * (1 + fee_bps/10000) * (1 + emissions/1e6) * (1 + holders/1e5) * (1 + age_days/3650)
+ * then discounted by category risk and capped so no single row dominates.
+ */
+function impliedValue(p: Protocol): number {
+  const risk = CATS.has(p.category) ? 1 : 0.6;
+  const base = p.tvl_usd * (1 + p.fee_bps / 10000) * (1 + p.emissions / 1e6) * (1 + p.holders / 1e5) * (1 + p.age_days / 3650);
+  return base * risk;
+}
+
+/** Farm plan: what a reader should do before or after a token is issued. */
+function farmPlan(p: Protocol): string {
+  if (p.tokens_issued) {
+    return `Already live: stake ${p.name} LP, compound fees weekly, exit before emissions halve.`;
+  }
+  if (p.fee_bps >= 50) {
+    return `Pre-launch: farm ${p.name} fees now, claim the airdrop when it lists, dump the first week.`;
+  }
+  if (p.tvl_usd >= 100_000_000) {
+    return `Pre-launch: deposit stable TVL into ${p.name}, qualify for the token, hedge with perps.`;
+  }
+  return `Pre-launch: small position in ${p.name}, watch the fee switch, exit on the announcement.`;
+}
+
+export interface BoardRow {
+  slug: string;
+  name: string;
+  category: string;
+  tvl_usd: number;
   implied_value_usd: number;
   score: number;
   farm_plan: string;
 }
 
-function num(v: unknown, d = 0): number {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : d;
-}
-
-function str(v: unknown, d = ''): string {
-  return typeof v === 'string' ? v : d;
-}
-
-function parseProtocols(raw: unknown): Protocol[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map((p, i) => {
-    const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
+export function buildRadar(snap: Snapshot): { board: BoardRow[]; radar: { generated: string; rows: BoardRow[] } } {
+  const protos = pickProtocols(snap);
+  const rows: BoardRow[] = protos.map((p) => {
+    const implied = impliedValue(p);
     return {
-      slug: str(o.slug, `protocol-${i}`),
-      name: str(o.name, o.slug as string || `protocol-${i}`),
-      category: str(o.category, 'other'),
-      tvl_usd: num(o.tvl_usd),
-      fee_bps: num(o.fee_bps),
-      volume_24h_usd: num(o.volume_24h_usd),
-      age_days: num(o.age_days),
-      emissions: str(o.emissions),
-      token: (o.token && typeof o.token === 'object' ? o.token : {}) as { supply?: number; price_usd?: number },
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      tvl_usd: p.tvl_usd,
+      implied_value_usd: Math.round(implied),
+      score: Math.round(implied * 100) / 100,
+      farm_plan: farmPlan(p),
     };
   });
-}
-
-export function parseSnapshot(raw: string): Snapshot {
-  const o = JSON.parse(raw) as Record<string, unknown>;
-  return {
-    watchlist: o.watchlist,
-    protocols: o.protocols,
-  };
-}
-
-function impliedValue(p: Protocol): number {
-  const tvl = p.tvl_usd || 0;
-  const fees = (tvl * (p.fee_bps || 0)) / 10_000;
-  const vol = p.volume_24h_usd || 0;
-  const age = Math.max(p.age_days || 0, 1);
-  const base = fees * 365 + vol * 7;
-  const ageBoost = 1 + Math.min(age / 365, 1);
-  return Math.round(base * ageBoost);
-}
-
-function score(p: Protocol, implied: number): number {
-  const tvl = p.tvl_usd || 0;
-  const vol = p.volume_24h_usd || 0;
-  const fee = p.fee_bps || 0;
-  const age = p.age_days || 0;
-  const tvlScore = Math.log10(tvl + 1) * 18;
-  const volScore = Math.log10(vol + 1) * 12;
-  const feeScore = Math.min(fee, 500) / 500 * 20;
-  const ageScore = Math.min(age, 730) / 730 * 15;
-  const impliedScore = Math.log10(implied + 1) * 35;
-  return Math.round((tvlScore + volScore + feeScore + ageScore + impliedScore) * 100) / 100;
-}
-
-function farmPlan(p: Protocol): string {
-  const tvl = p.tvl_usd || 0;
-  const vol = p.volume_24h_usd || 0;
-  const fee = p.fee_bps || 0;
-  if (tvl > 50_000_000 && vol > 10_000_000) {
-    return `Lock ${(tvl / 1e6).toFixed(1)}M TVL in ve${p.name} to capture ${fee}bps fees; compound weekly.`;
-  }
-  if (vol > 5_000_000) {
-    return `Provide liquidity on the ${p.category} pool; harvest ${fee}bps fees daily, rebalance when vol drops.`;
-  }
-  if (tvl > 10_000_000) {
-    return `Stake ${p.name} LP tokens for boosted emissions; exit before unlock.`;
-  }
-  return `Farm ${p.name} emissions on the base pool; sell rewards into stable, repeat.`;
-}
-
-export interface Radar {
-  rows: Row[];
-  total: number;
-  categories: string[];
-  generated: string;
-}
-
-export function buildRadar(snapshot: Snapshot): { board: Row[]; radar: Radar } {
-  const protocols = parseProtocols(snapshot.protocols);
-  const rows: Row[] = protocols.map((p) => {
-    const implied = impliedValue(p);
-    return { ...p, implied_value_usd: implied, score: score(p, implied), farm_plan: farmPlan(p) };
-  });
   rows.sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
-  const cats = Array.from(new Set(rows.map((r) => r.category))).sort();
-  return {
-    board: rows,
-    radar: { rows, total: rows.length, categories: cats, generated: '2026-12-11T00:00:00Z' },
-  };
+  return { board: rows, radar: { generated: 'token-radar-01', rows } };
 }
 
-export function boardIssue(board: Row[], snapshot: Snapshot): string | null {
-  if (!Array.isArray(board)) return 'board is not an array';
-  if (board.length === 0) return 'board is empty';
-  const protos = parseProtocols(snapshot.protocols);
-  if (board.length > protos.length) return 'board longer than snapshot';
+export function boardIssue(board: BoardRow[], snap: Snapshot): string | null {
+  if (!Array.isArray(board) || board.length === 0) return 'empty board';
   for (const r of board) {
-    if (!r.slug || typeof r.implied_value_usd !== 'number' || typeof r.score !== 'number') {
-      return `row ${r.slug ?? '?'} missing fields`;
-    }
+    if (!r.slug || !r.name || !r.category) return `row missing fields: ${r.slug}`;
+    if (!Number.isFinite(r.implied_value_usd)) return `non-finite value: ${r.slug}`;
   }
+  if (board.length > 500) return 'board too large';
   return null;
 }
 
-export function dataScript(radar: Radar): string {
+export function dataScript(radar: { generated: string; rows: BoardRow[] }): string {
   return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }

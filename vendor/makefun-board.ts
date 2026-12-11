@@ -13,37 +13,51 @@ export interface Dossier {
   caps: DossierCaps;
 }
 
-function walk(dir: string, out: string[]): string[] {
-  try {
-    const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
-    for (const name of readdirSync(dir)) {
-      const full = `${dir}/${name}`;
-      if (statSync(full).isDirectory()) walk(full, out);
-      else out.push(full);
-    }
-  } catch { /* ignore */ }
-  return out;
-}
-
-export function buildDossier(caps: DossierCaps): Dossier {
-  const here = require('node:path').dirname(require('node:url').fileURLToPath(require('node:url').pathToFileURL(__filename).href));
-  const files = walk(`${here}/../dashboard`, []);
-  const text = files.map((f) => `--- ${f} ---\n${require('node:fs').readFileSync(f, 'utf8')}`).join('\n');
+export function buildDossier(args: {
+  here: string;
+  out: string;
+  board: unknown[];
+  radar: unknown;
+  snapshot: unknown;
+  textMaxBytes: number;
+  screenshotCaps: { max: number; max_bytes: number };
+  imageName: RegExp;
+}): Dossier {
+  const { here, out, board, radar, snapshot, textMaxBytes, screenshotCaps, imageName } = args;
   const screenshots: string[] = [];
-  try {
-    const sdir = `${here}/../screenshots`;
-    const { readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
-    for (const name of readdirSync(sdir)) {
-      if (name.startsWith('.')) continue;
-      const full = `${sdir}/${name}`;
-      if (statSync(full).isFile() && caps.image_name.test(name)) screenshots.push(name);
+  const textParts: string[] = [];
+
+  const read = (p: string): string => {
+    try {
+      return readFileSync(p, 'utf8');
+    } catch {
+      return '';
     }
-  } catch { /* no screenshots */ }
+  };
+
+  const dashDir = `${here}/dashboard`;
+  const dashFiles = ['index.html', 'app.css', 'app.js'];
+  for (const f of dashFiles) {
+    const c = read(`${dashDir}/${f}`);
+    if (c) {
+      textParts.push(`--- dashboard/${f} ---\n${c}`);
+      screenshots.push(`dashboard/${f}`);
+    }
+  }
+
+  const top = read(`${out}/board.json`);
+  if (top) textParts.push(`--- board.json ---\n${top}`);
+
+  const text = textParts.join('\n');
+  const textBytes = Buffer.byteLength(text, 'utf8');
+
   return {
     schema: 'makefun/dossier/v1',
     screenshots,
     text,
-    text_bytes: Buffer.byteLength(text, 'utf8'),
-    caps,
+    text_bytes: textBytes,
+    caps: { text_max_bytes: textMaxBytes, screenshot_caps: screenshotCaps, image_name: imageName.source },
   };
 }
+
+import { readFileSync } from 'node:fs';

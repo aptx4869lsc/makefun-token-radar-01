@@ -15,10 +15,16 @@
     });
   }
 
+  function cats() {
+    var s = {};
+    DATA.rows.forEach(function (r) { s[r.category] = 1; });
+    return Object.keys(s).sort();
+  }
+
   function visible() {
     return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && (r.name + r.slug).toLowerCase().indexOf(state.q) < 0) return false;
+      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0 && r.slug.toLowerCase().indexOf(state.q) < 0) return false;
       return true;
     }).sort(function (a, b) {
       var av = a[state.sort], bv = b[state.sort];
@@ -29,72 +35,52 @@
 
   function render() {
     var rows = visible();
+    var opts = ['<option value="all">All categories</option>'];
+    cats().forEach(function (c) {
+      opts.push('<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>');
+    });
     var html = '<h1>Token Radar</h1>';
-    html += '<p class="sub">' + rows.length + ' pre-token protocols ranked by implied value. Click a row for the farm plan.</p>';
+    html += '<p class="sub">Pre-token protocols ranked by implied value if the record stayed as it is. Click a row for the farm plan.</p>';
     html += '<div class="controls">';
-    html += '<input id="q" type="search" placeholder="Search protocols…" value="' + esc(state.q) + '">';
-    html += '<select id="cat"><option value="all">All categories</option>';
-    DATA.categories.forEach(function (c) {
-      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+    html += '<input id="q" placeholder="Search name or slug" value="' + esc(state.q) + '">';
+    html += '<select id="cat">' + opts.join('') + '</select>';
+    html += '<select id="sort">';
+    [['implied', 'Implied value'], ['tvl_usd', 'TVL'], ['name', 'Name']].forEach(function (p) {
+      html += '<option value="' + p[0] + '"' + (state.sort === p[0] ? ' selected' : '') + '>' + p[1] + '</option>';
     });
     html += '</select></div>';
-    html += '<table><thead><tr>';
-    [['name', 'Protocol'], ['category', 'Category'], ['tvl_usd', 'TVL'], ['implied_value_usd', 'Implied value'], ['score', 'Score']].forEach(function (col) {
-      html += '<th data-sort="' + col[0] + '">' + col[1] + '</th>';
-    });
-    html += '</tr></thead><tbody>';
-    rows.forEach(function (r) {
-      html += '<tr class="row' + (state.selected === r.slug ? ' selected' : '') + '" data-slug="' + esc(r.slug) + '">';
+    html += '<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Implied value</th></tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      html += '<tr class="row" data-slug="' + esc(r.slug) + '"><td>' + (i + 1) + '</td>';
       html += '<td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>';
-      html += '<td>' + esc(r.category) + '</td>';
+      html += '<td><span class="badge">' + esc(r.category) + '</span></td>';
       html += '<td>' + usd.format(r.tvl_usd) + '</td>';
-      html += '<td>' + usd.format(r.implied_value_usd) + '</td>';
-      html += '<td>' + num.format(r.score) + '</td>';
-      html += '</tr>';
+      html += '<td>' + usd.format(r.implied_value_usd) + '</td></tr>';
     });
     html += '</tbody></table>';
     app.innerHTML = html;
     app.setAttribute('aria-busy', 'false');
-    renderDrawer();
+    document.getElementById('q').oninput = function (e) { state.q = e.target.value; render(); };
+    document.getElementById('cat').onchange = function (e) { state.category = e.target.value; render(); };
+    document.getElementById('sort').onchange = function (e) { state.sort = e.target.value; render(); };
+    Array.prototype.forEach.call(document.querySelectorAll('tr.row'), function (tr) {
+      tr.onclick = function () { open(tr.getAttribute('data-slug')); };
+    });
   }
 
-  function renderDrawer() {
-    var d = document.getElementById('drawer');
-    if (!d) return;
-    if (!state.selected) { d.className = 'drawer'; d.innerHTML = ''; return; }
-    var r = DATA.rows.find(function (x) { return x.slug === state.selected; });
+  function open(slug) {
+    var r = DATA.rows.filter(function (x) { return x.slug === slug; })[0];
     if (!r) return;
+    state.selected = slug;
+    var d = document.createElement('div');
     d.className = 'drawer open';
-    d.innerHTML = '<h2>' + esc(r.name) + '</h2>';
-    d.innerHTML += '<div class="kv"><span>Category</span><span>' + esc(r.category) + '</span></div>';
-    d.innerHTML += '<div class="kv"><span>TVL</span><span>' + usd.format(r.tvl_usd) + '</span></div>';
-    d.innerHTML += '<div class="kv"><span>24h volume</span><span>' + usd.format(r.volume_24h_usd) + '</span></div>';
-    d.innerHTML += '<div class="kv"><span>Fee bps</span><span>' + num.format(r.fee_bps) + '</span></div>';
-    d.innerHTML += '<div class="kv"><span>Implied value</span><span>' + usd.format(r.implied_value_usd) + '</span></div>';
-    d.innerHTML += '<div class="kv"><span>Score</span><span>' + num.format(r.score) + '</span></div>';
+    d.innerHTML = '<div class="panel"><button class="close" aria-label="Close">&times;</button>';
+    d.innerHTML += '<h2>' + esc(r.name) + '</h2>';
+    d.innerHTML += '<div class="meta">' + esc(r.category) + ' &middot; TVL ' + usd.format(r.tvl_usd) + ' &middot; implied ' + usd.format(r.implied_value_usd) + '</div>';
     d.innerHTML += '<div class="plan"><strong>Farm plan:</strong> ' + esc(r.farm_plan) + '</div>';
+    d.onclick = function (e) { if (e.target === d || e.target.className === 'close') d.remove(); };
+    document.body.appendChild(d);
   }
 
-  app.addEventListener('click', function (e) {
-    var th = e.target.closest('th');
-    if (th) {
-      var s = th.dataset.sort;
-      if (state.sort === s) state.dir *= -1; else { state.sort = s; state.dir = -1; }
-      render();
-      return;
-    }
-    var tr = e.target.closest('tr.row');
-    if (tr) { state.selected = tr.dataset.slug; render(); }
-  });
-
-  document.addEventListener('DOMContentLoaded', function () {
-    var q = document.getElementById('q');
-    var cat = document.getElementById('cat');
-    if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
-    if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
-    var d = document.createElement('aside');
-    d.id = 'drawer';
-    document.body.appendChild(d);
-    render();
-  });
+  render();
 })();
