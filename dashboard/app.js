@@ -12,5 +12,12 @@
     li.textContent = (i + 1) + '. ' + row.name + ' — ' + row.score;
     list.appendChild(li);
   });
-  model.textContent = 'Radar sweep: ' + board.sweepSteps + ' steps, ' + board.rings + ' rings.';
+  if (board.plans) {
+    board.plans.forEach(function (plan) {
+      var li = document.createElement('li');
+      li.textContent = plan;
+      planList.appendChild(li);
+    });
+  }
+  model.textContent = 'sweep ' + board.sweepSteps + ' · rings ' + board.rings + ' · deterministic';
 })();

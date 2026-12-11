@@ -66,4 +66,27 @@ function copyFiles(from: string, to: string): string[] {
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 
-writeFileSync(join(out, 'dossier.json'), JSON.stringify(buildDossier({ board, radar }), null, 2) + '\n');
+const screenshots = join(here, 'screenshots');
+if (existsSync(screenshots)) {
+  const names = readdirSync(screenshots).filter((n) => IMAGE_NAME.test(n));
+  if (names.length > SCREENSHOT_CAPS.max) {
+    process.stderr.write(`token radar: too many screenshots: ${names.length} > ${SCREENSHOT_CAPS.max}\n`);
+    process.exit(1);
+  }
+  for (const name of names) {
+    const bytes = statSync(join(screenshots, name)).size;
+    if (bytes > SCREENSHOT_CAPS.max_bytes) {
+      process.stderr.write(`token radar: screenshot too big: ${name} ${bytes} > ${SCREENSHOT_CAPS.max_bytes}\n`);
+      process.exit(1);
+    }
+  }
+  copyFiles(screenshots, join(out, 'screenshots'));
+}
+
+writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(buildDossier({ board, radar }))}\n`);
+
+const text = readFileSync(join(out, 'dossier.json'), 'utf8');
+if (Buffer.byteLength(text) > TEXT_MAX_BYTES) {
+  process.stderr.write(`token radar: dossier over the text cap\n`);
+  process.exit(1);
+}

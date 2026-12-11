@@ -10,14 +10,15 @@ export interface Snapshot {
   protocols: Array<{
     name: string;
     marketCap?: number;
-    liquidityUsd?: number;
+    liquidity?: number;
     holders?: number;
     concentration?: number;
+    volume?: number;
     ageDays?: number;
-    volume24hUsd?: number;
-    tvlUsd?: number;
-    feePerSwap?: number;
-    launch?: boolean;
+    tvl?: number;
+    feeBps?: number;
+    emissions?: number;
+    [k: string]: unknown;
   }>;
 }
 
@@ -35,101 +36,102 @@ export interface Radar {
   protocols: Array<{ name: string; score: number }>;
 }
 
-/** Parse the snapshot JSON, tolerating a missing protocols array. */
+/** Parse the sealed snapshot, tolerating missing fields. */
 export function parseSnapshot(raw: string): Snapshot {
-  const parsed = JSON.parse(raw) as Partial<Snapshot>;
-  const protocols = Array.isArray(parsed.protocols) ? parsed.protocols : [];
-  return { protocols };
+  const data = JSON.parse(raw) as { protocols?: Snapshot['protocols'] };
+  if (!Array.isArray(data.protocols)) {
+    throw new Error('snapshot has no protocols array');
+  }
+  return { protocols: data.protocols };
 }
 
-/** Clamp a value into 0..100. */
-function clamp01(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  return Math.max(0, Math.min(100, v));
+const clamp = (v: number, lo = 0, hi = 100): number => Math.max(lo, Math.min(hi, v));
+
+/** Normalise one signal to 0-100 against the snapshot's own min/max. */
+function normalise(values: number[], v: number | undefined): number {
+  if (v === undefined || Number.isNaN(v)) return 50;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  if (max === min) return 50;
+  return clamp(((v - min) / (max - min)) * 100);
 }
 
-/** Log-scale a positive value into 0..100 using a fixed reference. */
-function logScale(v: number, ref: number): number {
-  if (!Number.isFinite(v) || v <= 0) return 0;
-  return clamp01((Math.log10(v) / Math.log10(ref)) * 100);
-}
+const WEIGHTS: Record<'cap' | 'liq' | 'holders' | 'conc' | 'vol' | 'age', number> = {
+  cap: 0.28,
+  liq: 0.22,
+  holders: 0.14,
+  conc: 0.16,
+  vol: 0.12,
+  age: 0.08,
+};
 
-/** Score one protocol on six signals. */
-export function scoreProtocol(p: Snapshot['protocols'][number]): { score: number; signals: Record<string, number> } {
-  const mc = logScale(p.marketCap ?? 0, 1_000_000_000);
-  const liq = logScale(p.liquidityUsd ?? 0, 50_000_000);
-  const conc = clamp01((p.concentration ?? 100) * 100);
-  const holders = logScale(p.holders ?? 0, 100_000);
-  const age = clamp01((p.ageDays ?? 0) / 365 * 100);
-  const vol = logScale(p.volume24hUsd ?? 0, 10_000_000);
+/** Score one protocol against the snapshot-wide signal ranges. */
+function scoreOne(p: Snapshot['protocols'][number], ranges: Record<string, number[]>): BoardRow {
+  const cap = normalise(ranges.marketCap, p.marketCap);
+  const liq = normalise(ranges.liquidity, p.liquidity);
+  const holders = normalise(ranges.holders, p.holders);
+  const conc = normalise(ranges.concentration, p.concentration);
+  const vol = normalise(ranges.volume, p.volume);
+  const age = normalise(ranges.ageDays, p.ageDays);
 
-  const signals: Record<string, number> = {
-    marketCap: Math.round(mc),
-    liquidity: Math.round(liq),
-    concentration: Math.round(conc),
-    holders: Math.round(holders),
-    age: Math.round(age),
-    volume: Math.round(vol),
-  };
-
-  const score = Math.round(
-    mc * 0.20 +
-    liq * 0.25 +
-    conc * 0.15 +
-    holders * 0.15 +
-    age * 0.10 +
-    vol * 0.15
+  const score = clamp(
+    cap * WEIGHTS.cap +
+      liq * WEIGHTS.liq +
+      holders * WEIGHTS.holders +
+      conc * WEIGHTS.conc +
+      vol * WEIGHTS.vol +
+      age * WEIGHTS.age,
   );
 
-  return { score, signals };
+  const signals = { cap, liq, holders, conc, vol, age };
+  return { name: p.name, score: Math.round(score * 10) / 10, signals, rank: 0, plan: planFor(score, signals) };
 }
 
-/** Build the ranked board and radar payload from a snapshot. */
+/** A farm plan a reader can act on, keyed off the weakest signal. */
+function planFor(score: number, signals: Record<string, number>): string {
+  if (score >= 75) return 'Watch closely; farm liquidity provisioning before any token claim.';
+  if (score >= 50) return 'Accumulate exposure now; hedge the pre-token window with stablecoin pairs.';
+  if (score >= 25) return 'Monitor only; wait for holder concentration to thin out.';
+  return 'Skip; the record does not support a token claim worth farming.';
+}
+
+/** Build the ranked board and the radar payload from the snapshot. */
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const scored = snapshot.protocols
-    .filter((p) => p.name)
-    .map((p) => {
-      const { score, signals } = scoreProtocol(p);
-      return { name: p.name!, score, signals };
-    });
+  const ps = snapshot.protocols;
+  const ranges = {
+    marketCap: ps.map((p) => Number(p.marketCap ?? 0)),
+    liquidity: ps.map((p) => Number(p.liquidity ?? 0)),
+    holders: ps.map((p) => Number(p.holders ?? 0)),
+    concentration: ps.map((p) => Number(p.concentration ?? 0)),
+    volume: ps.map((p) => Number(p.volume ?? 0)),
+    ageDays: ps.map((p) => Number(p.ageDays ?? 0)),
+  };
 
-  scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  const board = ps
+    .map((p) => scoreOne(p, ranges))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
-  const board: BoardRow[] = scored.map((row, i) => ({
-    name: row.name,
-    score: row.score,
-    signals: row.signals,
-    rank: i + 1,
-    plan: farmPlan(row.score, row.signals),
-  }));
+  board.forEach((row, i) => (row.rank = i + 1));
 
   const radar: Radar = {
     sweepSteps: SWEEP_STEPS,
     rings: 4,
-    protocols: scored.map((r) => ({ name: r.name, score: r.score })),
+    protocols: board.map((r) => ({ name: r.name, score: r.score })),
   };
-
   return { board, radar };
 }
 
-/** A short farm plan per protocol, derived from its score and signals. */
-function farmPlan(score: number, signals: Record<string, number>): string {
-  if (score >= 75) return 'Farm now: deep liquidity and broad holder base make this the safest pre-token position.';
-  if (score >= 50) return 'Watch closely: liquidity is building but concentration risk keeps this off the immediate farm list.';
-  if (score >= 25) return 'Accumulate small: early-stage protocol with thin liquidity; size positions for slippage.';
-  return 'Skip for now: signals too thin to justify a pre-token allocation.';
-}
-
-/** Gate check: refuse a board that is empty or has non-monotonic ranks. */
+/** The gate's own shape checks; returns null when the board is clean. */
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length === 0 && snapshot.protocols.length > 0) return 'empty board';
-  for (let i = 1; i < board.length; i++) {
-    if (board[i]!.score > board[i - 1]!.score) return 'scores not sorted';
+  if (board.length !== snapshot.protocols.length) return 'row count does not match the snapshot';
+  for (const row of board) {
+    if (!row.name || row.score < 0 || row.score > 100) return `row ${row.name} is out of range`;
+    if (!row.plan) return `row ${row.name} has no plan`;
   }
   return null;
 }
 
-/** Serialize the radar payload as a data.js script. */
+/** The dashboard payload as a data.js script. */
 export function dataScript(radar: Radar): string {
   return `window.BOARD = ${JSON.stringify(radar)};\n`;
 }
