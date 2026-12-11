@@ -10,96 +10,64 @@
   var state = { q: '', category: 'all', selected: null };
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var num = new Intl.NumberFormat('en-US');
 
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
+  function money(n) { return usd.format(n); }
 
   function categories() {
     var seen = {};
-    DATA.board.forEach(function (r) { seen[r.category] = true; });
+    DATA.rows.forEach(function (r) { seen[r.category] = true; });
     return Object.keys(seen).sort();
   }
 
-  function visible() {
-    return DATA.board.filter(function (r) {
+  function filtered() {
+    return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0 && r.slug.toLowerCase().indexOf(state.q) < 0) return false;
+      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0) return false;
       return true;
     });
   }
 
+  function rowHtml(r, i) {
+    return '<tr data-name="' + r.name + '"><td>' + (i + 1) + '</td><td>' + r.name + '</td><td>' +
+      r.category + '</td><td class="num">' + money(r.tvl_usd) + '</td><td class="num">' +
+      money(r.implied_value_usd) + '</td><td><span class="tag">' + r.state + '</span></td></tr>';
+  }
+
   function render() {
-    var rows = visible();
-    var html = '<h1>Token Radar</h1>';
-    html += '<p class="model">' + esc(DATA.model) + '</p>';
-    html += '<div class="filters">';
-    html += '<input id="q" type="search" placeholder="Search protocol" value="' + esc(state.q) + '">';
-    html += '<select id="cat">';
-    html += '<option value="all">All categories</option>';
-    categories().forEach(function (c) {
-      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
-    });
-    html += '</select></div>';
-    html += '<table><thead><tr><th>Protocol</th><th>Category</th><th class="num">Implied value</th><th class="num">TVL</th><th class="num">7d</th><th>Plan</th></tr></thead><tbody>';
-    rows.forEach(function (r) {
-      html += '<tr class="row" data-slug="' + esc(r.slug) + '">';
-      html += '<td><strong>' + esc(r.name) + '</strong><br><span class="badge">' + esc(r.slug) + '</span></td>';
-      html += '<td>' + esc(r.category) + '</td>';
-      html += '<td class="num">' + usd.format(r.implied_value_usd) + '</td>';
-      html += '<td class="num">' + usd.format(r.tvl_usd) + '</td>';
-      html += '<td class="num">' + (r.change_7d >= 0 ? '+' : '') + r.change_7d + '%</td>';
-      html += '<td>' + esc(r.farm_plan) + '</td>';
-      html += '</tr>';
-    });
-    html += '</tbody></table>';
-    if (rows.length === 0) html += '<p>No protocols match.</p>';
+    var rows = filtered();
+    var html = '<h1>Token Radar</h1><p class="lede">Pre-token protocols ranked by implied value. ' +
+      'Model: ' + DATA.model + '. Live tokens are the market\'s own numbers.</p>';
+    html += '<controls><input id="q" placeholder="Filter by name" value="' + state.q + '">' +
+      '<select id="cat"><option value="all">All categories</option>' +
+      categories().map(function (c) { return '<option value="' + c + '">' + c + '</option>'; }).join('') +
+      '</select></controls>';
+    html += '<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Implied value</th><th>State</th></tr></thead><tbody>' +
+      rows.map(rowHtml).join('') + '</tbody></table>';
+    if (DATA.live.length) {
+      html += '<p class="lede">Live: ' + DATA.live.map(function (l) { return l.name + ' (' + money(l.market_cap_usd) + ')'; }).join(', ') + '</p>';
+    }
     app.innerHTML = html;
     app.setAttribute('aria-busy', 'false');
-    bind();
-  }
-
-  function bind() {
     var q = document.getElementById('q');
-    var cat = document.getElementById('cat');
     if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
+    var cat = document.getElementById('cat');
     if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
-    Array.prototype.forEach.call(document.querySelectorAll('tr.row'), function (tr) {
-      tr.addEventListener('click', function () { open(tr.getAttribute('data-slug')); });
+    Array.prototype.forEach.call(app.querySelectorAll('tr[data-name]'), function (tr) {
+      tr.addEventListener('click', function () { showDetail(tr.getAttribute('data-name')); });
     });
   }
 
-  function open(slug) {
-    var r = DATA.board.filter(function (x) { return x.slug === slug; })[0];
+  function showDetail(name) {
+    var r = DATA.rows.filter(function (x) { return x.name === name; })[0];
     if (!r) return;
-    state.selected = slug;
-    detail.innerHTML = '<div class="card">' +
-      '<button class="close" aria-label="Close">&times;</button>' +
-      '<h2>' + esc(r.name) + '</h2>' +
-      '<dl>' +
-      '<dt>Slug</dt><dd>' + esc(r.slug) + '</dd>' +
-      '<dt>Category</dt><dd>' + esc(r.category) + '</dd>' +
-      '<dt>Implied value</dt><dd>' + usd.format(r.implied_value_usd) + '</dd>' +
-      '<dt>TVL</dt><dd>' + usd.format(r.tvl_usd) + '</dd>' +
-      '<dt>7d change</dt><dd>' + (r.change_7d >= 0 ? '+' : '') + r.change_7d + '%</dd>' +
-      '<dt>Activity</dt><dd>' + num.format(r.activity) + '</dd>' +
-      '</dl>' +
-      '<div class="plan"><strong>Farm plan:</strong> ' + esc(r.farm_plan) + '</div>' +
-      '</div>';
-    detail.classList.add('open');
-    Array.prototype.forEach.call(detail.querySelectorAll('.close'), function (b) {
-      b.addEventListener('click', close);
-    });
+    state.selected = name;
+    detail.innerHTML = '<div class="panel"><h2>' + r.name + '</h2>' +
+      '<p class="plan">' + r.farm_plan + '</p>' +
+      '<dl><dt>Category</dt><dd>' + r.category + '</dd>' +
+      '<dt>TVL</dt><dd>' + money(r.tvl_usd) + '</dd>' +
+      '<dt>Implied value</dt><dd>' + money(r.implied_value_usd) + '</dd>' +
+      '<dt>Score</dt><dd>' + r.score + '</dd></dl></div>';
   }
 
-  function close() {
-    detail.classList.remove('open');
-    state.selected = null;
-  }
-
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   render();
 })();

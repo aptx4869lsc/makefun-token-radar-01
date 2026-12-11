@@ -14,7 +14,6 @@ export interface Snapshot {
 }
 
 export interface Protocol {
-  slug: string;
   name: string;
   category: string;
   tvl_usd: number;
@@ -28,108 +27,92 @@ export interface Protocol {
 }
 
 export interface BoardRow {
-  slug: string;
   name: string;
   category: string;
+  tvl_usd: number;
   implied_value_usd: number;
   score: number;
-  tvl_usd: number;
-  change_7d: number;
-  activity: number;
+  state: 'pre-token' | 'live';
   farm_plan: string;
 }
 
 export interface Radar {
-  board: BoardRow[];
-  live: Array<{ slug: string; market_cap_usd: number }>;
+  rows: BoardRow[];
+  live: Array<{ name: string; market_cap_usd: number }>;
   model: string;
 }
 
-const BASE_MULTIPLE = 0.08;
-const TVL_MULTIPLIER_WEIGHT = 0.6;
-
-export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Partial<Snapshot>;
-  const protocols = (data.protocols ?? []).map((p) => ({
-    slug: String(p.slug ?? ''),
-    name: String(p.name ?? p.slug ?? ''),
-    category: String(p.category ?? 'other'),
-    tvl_usd: Number(p.tvl_usd ?? 0),
-    change_7d: Number(p.change_7d ?? 0),
-    activity: Number(p.activity ?? 0),
-    token: p.token as Protocol['token'],
-  }));
-  return {
-    watchlist: (data.watchlist ?? []).map(String),
-    protocols,
-  };
-}
+const BASE_MULTIPLE = 3;
+const TVL_MULTIPLIER_WEIGHT = 0.4;
 
 function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
+  return Math.min(hi, Math.max(lo, v));
 }
 
-function isPreToken(p: Protocol): boolean {
-  return !p.token || !(p.token.market_cap_usd > 0 || (p.token.coingecko_id ?? '') !== '' || (p.token.symbol ?? '') !== '');
+function hasToken(p: Protocol): boolean {
+  const t = p.token;
+  return !!t && (t.market_cap_usd !== undefined || t.coingecko_id !== undefined || t.symbol !== undefined);
 }
 
 function impliedValue(p: Protocol): number {
   const base = p.tvl_usd * BASE_MULTIPLE;
   const growth = clamp(p.change_7d, -60, 120);
-  const activity = clamp(p.activity, 0, 1);
-  const score = base * (1 + growth / 100) * (1 + TVL_MULTIPLIER_WEIGHT * activity);
-  return Math.round(score);
+  const activity = clamp(p.activity, 0, 2);
+  return base * (1 + growth / 100) * (1 + TVL_MULTIPLIER_WEIGHT * activity);
 }
 
 function farmPlan(p: Protocol, score: number): string {
-  if (p.change_7d >= 20) return 'Watch for dilution; farm points before the emissions cut.';
-  if (p.activity >= 0.7) return 'Deposit now, claim the pre-token multiplier while volume is hot.';
-  if (p.tvl_usd < 1_000_000) return 'Small TVL: enter early, exit before the first big farm.';
-  return 'Hold TVL steady; the implied value is the TVL, not the hype.';
+  if (p.change_7d >= 20) return 'watch: momentum is hot, wait for a pullback before farming';
+  if (p.change_7d <= -20) return 'accumulate: the dump is the entry, farm the dip';
+  if (score > 0) return 'steady: lock the position and compound the yield';
+  return 'skip: no edge in this one';
+}
+
+export function parseSnapshot(raw: string): Snapshot {
+  const data = JSON.parse(raw) as Snapshot;
+  if (!Array.isArray(data.protocols)) throw new Error('snapshot: protocols must be an array');
+  return data;
 }
 
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const pre = snapshot.protocols.filter(isPreToken);
-  const rows: BoardRow[] = pre.map((p) => {
+  const rows: BoardRow[] = [];
+  const live: Radar['live'] = [];
+  for (const p of snapshot.protocols) {
+    if (hasToken(p)) {
+      live.push({ name: p.name, market_cap_usd: p.token!.market_cap_usd ?? 0 });
+      continue;
+    }
     const score = impliedValue(p);
-    return {
-      slug: p.slug,
+    rows.push({
       name: p.name,
       category: p.category,
-      implied_value_usd: score,
-      score,
       tvl_usd: p.tvl_usd,
-      change_7d: p.change_7d,
-      activity: p.activity,
+      implied_value_usd: Math.round(score),
+      score: Math.round(score * 100) / 100,
+      state: 'pre-token',
       farm_plan: farmPlan(p, score),
-    };
-  });
-  rows.sort((a, b) => (a.score === b.score ? a.slug.localeCompare(b.slug) : b.score - a.score));
-
-  const live = snapshot.protocols
-    .filter((p) => !isPreToken(p))
-    .map((p) => ({ slug: p.slug, market_cap_usd: p.token?.market_cap_usd ?? 0 }));
-
-  const radar: Radar = {
+    });
+  }
+  rows.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return {
     board: rows,
-    live,
-    model: 'base = tvl x 0.08; growth = clamp(change_7d, -60, 120); score = base x (1 + growth/100) x (1 + 0.6 x activity)',
+    radar: { rows, live, model: 'tvl x 3 x growth x activity' },
   };
-  return { board: rows, radar };
-}
-
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length === 0) return 'empty board';
-  const slugs = new Set(board.map((r) => r.slug));
-  for (const slug of snapshot.watchlist) {
-    if (!slugs.has(slug)) return `watchlist slug missing: ${slug}`;
-  }
-  for (let i = 1; i < board.length; i++) {
-    if (board[i].score > board[i - 1].score) return 'board not sorted by score';
-  }
-  return null;
 }
 
 export function dataScript(radar: Radar): string {
   return `window.RADAR = ${JSON.stringify(radar)};\n`;
+}
+
+export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (board.length === 0) return 'the board is empty';
+  const names = new Set(snapshot.protocols.map((p) => p.name));
+  for (const row of board) {
+    if (!names.has(row.name)) return `row ${row.name} is not in the snapshot`;
+    if (!Number.isFinite(row.score) || row.score < 0) return `row ${row.name} has a bad score`;
+  }
+  for (let i = 1; i < board.length; i++) {
+    if (board[i].score > board[i - 1].score) return 'the board is not sorted by score';
+  }
+  return null;
 }
