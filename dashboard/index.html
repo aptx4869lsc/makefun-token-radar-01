@@ -4,70 +4,86 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Token launch radar &mdash; pre-token protocols ranked by implied value</title>
-<meta name="description" content="A ranked board of pre-token protocols: what each record is worth if it stays as it is, and what a reader should do to farm it before or after a token is issued.">
+<meta name="description" content="A ranked board of pre-token protocols: what each record is worth if it stayed as it is, and what a reader should do to farm it before or after a token is issued.">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <a class="skip" href="#board">Skip to the ranked board</a>
 
-<header class="hero">
-  <div class="hero-inner">
-    <p class="eyebrow">Pre-token radar</p>
-    <h1>What the record is worth, and how to farm it</h1>
-    <p class="lede">
-      Every protocol below has no token yet. The board prices what its record
-      would be worth if nothing changed, then hands you the moves to farm it
-      before or after a token is issued.
-    </p>
-    <div class="hero-stats" id="hero-stats"></div>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>Token launch radar</h1>
+      <p class="tag">Pre-token protocols, ranked by what the record is worth if it stays as it is.</p>
+    </div>
+  </div>
+  <div class="controls">
+    <label class="field">
+      <span>Category</span>
+      <select id="category" aria-label="Filter by category">
+        <option value="all">All categories</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Sort</span>
+      <select id="sort" aria-label="Sort the board">
+        <option value="value">Implied value</option>
+        <option value="tvl">TVL</option>
+        <option value="age">Age</option>
+        <option value="slug">Slug</option>
+      </select>
+    </label>
+    <label class="field grow">
+      <span>Search</span>
+      <input id="search" type="search" placeholder="Name, slug or category" aria-label="Search protocols">
+    </label>
   </div>
 </header>
 
+<section class="summary" aria-labelledby="summary-h">
+  <h2 id="summary-h">The board at a glance</h2>
+  <ul class="stats">
+    <li><strong id="stat-count">0</strong><span>protocols</span></li>
+    <li><strong id="stat-tvl">0</strong><span>TVL, USD</span></li>
+    <li><strong id="stat-value">0</strong><span>implied value, USD</span></li>
+    <li><strong id="stat-watch">0</strong><span>on the watchlist</span></li>
+  </ul>
+  <p class="note" id="model-note">Implied value is this entry's own claim from the sealed snapshot: TVL weighted by age and category, watched protocols carried higher. It is not a prediction of issuance.</p>
+</section>
+
 <main id="board" class="board">
-  <section class="toolbar" aria-label="Board controls">
-    <input id="search" type="search" placeholder="Filter by name or slug" autocomplete="off">
-    <select id="category" aria-label="Filter by category">
-      <option value="">All categories</option>
-    </select>
-    <select id="sort" aria-label="Sort order">
-      <option value="value">Highest implied value</option>
-      <option value="rank">Board rank</option>
-      <option value="name">Name A&ndash;Z</option>
-    </select>
-    <span class="count" id="count"></span>
-  </section>
-
-  <p class="model-note">
-    Model: TVL carries most of the weight; age and category modulate it. A
-    protocol nobody watches is worth less than the same TVL watched by many.
-    Implied value is this board&#39;s own claim, not make.fun&#39;s.
-  </p>
-
   <table class="rows">
+    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
     <thead>
       <tr>
-        <th class="col-rank" scope="col">#</th>
-        <th class="col-name" scope="col">Protocol</th>
-        <th class="col-cat" scope="col">Category</th>
-        <th class="col-val" scope="col">Implied value</th>
-        <th class="col-act" scope="col"><span class="sr-only">Farm plan</span></th>
+        <th scope="col" class="c-rank">#</th>
+        <th scope="col">Protocol</th>
+        <th scope="col" class="c-num">TVL (USD)</th>
+        <th scope="col" class="c-num">Implied value (USD)</th>
+        <th scope="col" class="c-num">Age (days)</th>
+        <th scope="col">Category</th>
+        <th scope="col">Watch</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p class="empty" id="empty" hidden>No protocol matches that filter.</p>
+  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
 </main>
 
-<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="drawer-title">
+<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-h">
   <div class="drawer-head">
-    <h2 id="drawer-title">Farm plan</h2>
-    <button id="drawer-close" type="button" aria-label="Close farm plan">&times;</button>
+    <h2 id="drawer-h">Protocol</h2>
+    <button id="drawer-close" type="button" aria-label="Close the protocol detail">Close</button>
   </div>
-  <div class="drawer-body" id="drawer-body"></div>
+  <dl class="facts" id="drawer-facts"></dl>
+  <h3>Farm plan</h3>
+  <ol class="steps" id="drawer-steps"></ol>
+  <p class="disclaimer">A farm plan is what a reader should do with this record; it is not advice on when a token appears.</p>
 </aside>
 
 <footer class="foot">
-  <p>Static page, no framework, no network. Data comes from <code>data.js</code>.</p>
+  <p>Static dashboard, no framework, no network. Data comes from <code>data.js</code> written beside this page.</p>
 </footer>
 
 <script src="data.js"></script>
