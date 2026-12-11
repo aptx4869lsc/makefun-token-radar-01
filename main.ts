@@ -66,4 +66,4 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
   image_name: IMAGE_NAME,
 }));
 
-process.stdout.write(`token radar: ${board.length} protocols ranked -> ${out}\n`);
+process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier + dashboard written to ${out}\n`);
