@@ -13,32 +13,37 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; }
-
 function readText(p: string): string {
-  try { return readFileSync(p, 'utf8'); } catch { return ''; }
+  try {
+    return readFileSync(p, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
-function pageText(dir: string): string {
-  const html = readText(join(dir, 'index.html'));
-  const js = readText(join(dir, 'app.js'));
-  const css = readText(join(dir, 'app.css'));
-  return [html, js, css].join('\n');
+function walk(dir: string, out: string[]): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
 }
 
-export function buildDossier(dir: string, caps: Caps): string {
-  const text = pageText(dir).slice(0, caps.text_max_bytes);
+export function buildDossier(dir: string, caps: { text_max_bytes?: number } = {}): string {
+  const textMax = caps.text_max_bytes ?? 65_536;
+  const files = walk(dir, []).sort();
+  const screenshots = files.filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
+  const texts: Record<string, string> = {};
+  for (const f of files) {
+    if (screenshots.includes(f)) continue;
+    texts[f] = readText(f).slice(0, textMax);
+  }
   const dossier = {
-    version: 1,
-    kind: 'makefun/dossier/v1',
-    text_bytes: Buffer.byteLength(text, 'utf8'),
-    text_sha256: sha256(text),
-    screenshots: [],
+    schema: 'makefun/dossier/v1',
+    screenshots: screenshots.map((f) => ({ path: f, bytes: statSync(f).size })),
+    texts,
   };
-  return JSON.stringify(dossier, null, 2) + '\n';
-}
-
-function sha256(s: string): string {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
-  return createHash('sha256').update(s, 'utf8').digest('hex');
+  return `${JSON.stringify(dossier)}\n`;
 }

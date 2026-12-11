@@ -13,7 +13,6 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Each pre-token protocol is scored on TVL (log-scaled, 25 pts max),
-30-day growth (capped, 25 pts), activity (20 pts), and age (15 pts).
-The implied value is TVL adjusted by the score. Farm plans are assigned
-by TVL, growth, and activity thresholds.
+Each pre-token protocol is scored from its own record: implied value is the FDV
+the record already implies, TVL, liquidity, 24h volume, TVL/FDV depth and age.
+No network, no prediction of issuance.

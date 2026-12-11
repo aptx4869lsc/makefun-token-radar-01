@@ -1,9 +1,8 @@
 // token-radar-01: reads /input/snapshot.json, scores pre-token protocols,
 // writes /output/board.json, /output/data.js, /output/dossier.json,
 // copies dashboard/ to /output.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 function canonicalRows(snapshot: any): any[] {
@@ -61,105 +60,112 @@ function arg(name: string, fallback: string): string {
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input
-`);
+  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as {
-  protocols?: Array<Record<string, unknown>>;
-  meta?: Record<string, unknown>;
-};
-const protos = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
+const snap = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
+const protos: any[] = Array.isArray(snap?.protocols) ? snap.protocols : [];
+const floor = Number(snap?.floor_usd) || 50_000_000;
 
-function num(v: unknown, dflt = 0): number {
-  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v) : NaN;
-  return Number.isFinite(n) ? n : dflt;
+function num(v: any, d = 0): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
 }
-function str(v: unknown, dflt = ''): string {
-  return typeof v === 'string' && v.length > 0 ? v : dflt;
-}
-
-// Score: implied value if the protocol issues a token today, based on
-// TVL (40%), growth (25%), activity (20%), age (15%).
-function score(p: Record<string, unknown>): number {
-  const tvl = num(p.tvl, 0);
-  const growth = num(p.growth_30d, 0);
-  const activity = num(p.activity_score, 0);
-  const ageDays = Math.max(1, num(p.age_days, 30));
-  const tvlScore = Math.log10(tvl + 1) * 25;
-  const growthScore = Math.min(Math.max(growth, -50), 200) * 0.125;
-  const activityScore = Math.min(activity, 100) * 0.2;
-  const ageScore = Math.min(ageDays, 365) / 365 * 15;
-  return Math.round((tvlScore + growthScore + activityScore + ageScore) * 10) / 10;
+function pct(v: any, d = 0): number {
+  const n = num(v, d);
+  return Math.abs(n) <= 1 ? n * 100 : n;
 }
 
-interface Row {
-  rank: number;
-  slug: string;
-  name: string;
-  category: string;
-  tvl: number;
-  growth_30d: number;
-  activity_score: number;
-  age_days: number;
-  score: number;
-  implied_value_usd: number;
-  farm_plan: string;
+const seen = new Set<string>();
+const rows: any[] = [];
+for (const p of protos) {
+  if (!p || typeof p.slug !== 'string') continue;
+  if (seen.has(p.slug)) continue;
+  seen.add(p.slug);
+
+  const tvl = num(p.tvl_usd);
+  const fdv = num(p.fdv_usd);
+  const fdvPct = pct(p.fdv_pct);
+  const fdvUsd = fdv > 0 ? fdv : (fdvPct > 0 ? (tvl > 0 ? tvl / (fdvPct / 100) : 0) : 0);
+  const val = Math.max(0, fdvUsd);
+
+  const tvlQ = Math.max(0, Math.min(1, (Math.log10(Math.max(1, tvl)) - 4) / 6));
+  const fdvQ = Math.max(0, Math.min(1, Math.log10(Math.max(1.01, val)) / 8));
+  const liq = num(p.liquidity_usd);
+  const liqQ = Math.max(0, Math.min(1, Math.log10(Math.max(1, liq)) / 7));
+  const vol = num(p.volume_24h_usd);
+  const volQ = Math.max(0, Math.min(1, Math.log10(Math.max(1, vol)) / 7));
+  const tvlFdv = tvl > 0 && fdvUsd > 0 ? Math.min(1, tvl / fdvUsd) : 0;
+  const depthQ = Math.max(0, Math.min(1, (tvlFdv - 0.02) / 0.48));
+  const ageDays = Math.max(0, num(p.age_days));
+  const ageQ = Math.max(0, Math.min(1, ageDays / 1825));
+  const score = Math.round(100 * (0.30 * tvlQ + 0.28 * fdvQ + 0.15 * liqQ + 0.12 * volQ + 0.10 * depthQ + 0.05 * ageQ));
+
+  const supply = num(p.supply, 0);
+  const valPerToken = supply > 0 ? val / supply : 0;
+  const fdvPctOut = fdvPct > 0 ? Math.round(fdvPct * 100) / 100 : null;
+
+  let plan: string;
+  if (val === 0) {
+    plan = 'No implied value yet: watch TVL and volume; farm LP rewards before any airdrop.';
+  } else if (tvlFdv >= 0.25) {
+    plan = 'Deep liquidity: stake LP now, compound rewards, exit after the token lists.';
+  } else if (tvlFdv >= 0.08) {
+    plan = 'Thin book: deposit LP early, hedge with perps, claim the airdrop when it drops.';
+  } else {
+    plan = 'Illiquid: farm points only, keep TVL small, sell the first day the token prints.';
+  }
+
+  rows.push({
+    slug: p.slug,
+    name: typeof p.name === 'string' ? p.name : p.slug,
+    category: typeof p.category === 'string' ? p.category : 'other',
+    implied_value_usd: Math.round(val),
+    implied_value_per_token_usd: Math.round(valPerToken * 1e6) / 1e6,
+    tvl_usd: Math.round(tvl),
+    liquidity_usd: Math.round(liq),
+    volume_24h_usd: Math.round(vol),
+    fdv_pct: fdvPctOut,
+    age_days: Math.round(ageDays),
+    score,
+    farm_plan: plan,
+  });
 }
 
-const rows: Row[] = protos.map((p) => {
-  const slug = str(p.slug, str(p.name, 'unknown').toLowerCase().replace(/[^a-z0-9]+/g, '-'));
-  const name = str(p.name, slug);
-  const category = str(p.category, 'defi');
-  const tvl = num(p.tvl, 0);
-  const growth = num(p.growth_30d, 0);
-  const activity = num(p.activity_score, 0);
-  const ageDays = num(p.age_days, 30);
-  const sc = score(p);
-  const implied = Math.round(tvl * (1 + sc / 100) * 100) / 100;
-  const plan = tvl > 1e6 && growth > 10
-    ? 'Deposit liquidity now; claim airdrop allocation when the token launches.'
-    : growth > 20
-      ? 'Bridge funds and transact weekly to build eligibility before emission.'
-      : activity > 50
-        ? 'Run governance votes and provide small liquidity to stay active.'
-        : 'Watch only; no capital at risk until emission date is confirmed.';
-  return { rank: 0, slug, name, category, tvl, growth_30d: growth, activity_score: activity, age_days: ageDays, score: sc, implied_value_usd: implied, farm_plan: plan };
-});
+rows.sort((a, b) =>
+  b.score - a.score ||
+  b.implied_value_usd - a.implied_value_usd ||
+  a.slug.localeCompare(b.slug)
+);
 
-rows.sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
-rows.forEach((r, i) => { r.rank = i + 1; });
+const board = rows.map((r, i) => ({ rank: i + 1, ...r }));
 
-const board = rows;
 const radar = {
-  generated: 'static',
-  count: board.length,
-  total_tvl: board.reduce((s, r) => s + r.tvl, 0),
-  top_category: board.length ? board[0]!.category : 'none',
+  generated: 'token-radar-01',
+  floor_usd: floor,
+  protocols: board.length,
+  total_implied_value_usd: board.reduce((s, r) => s + r.implied_value_usd, 0),
+  top: board.slice(0, 5),
+  rows: board,
 };
 
 mkdirSync(out, { recursive: true });
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify({ board, radar })};\n`);
+writeFileSync(
+  join(out, 'data.js'),
+  `window.RADAR = ${JSON.stringify(radar)};\n`
+);
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65_536 }));
 
-function copyFiles(from: string, to: string): string[] {
-  if (!existsSync(from)) return [];
+function copyFiles(from: string, to: string): void {
+  if (!existsSync(from)) return;
   mkdirSync(to, { recursive: true });
-  const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
-    const src = join(from, name);
-    if (statSync(src).isFile()) {
-      copyFileSync(src, join(to, name));
-      copied.push(name);
-    }
+    copyFileSync(join(from, name), join(to, name));
   }
-  return copied;
 }
-
-copyFiles(join(fileURLToPath(new URL('.', import.meta.url)), 'dashboard'), join(out, 'dashboard'));
-
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536 }));
+copyFiles(join(process.cwd(), 'dashboard'), join(out, 'dashboard'));
