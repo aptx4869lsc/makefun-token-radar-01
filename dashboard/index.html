@@ -14,64 +14,73 @@
     <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">What a pre-token protocol's record is worth today, and what to farm before it issues.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="search">
-      <span class="sr-only">Filter protocols</span>
-      <input id="filter" type="search" placeholder="Filter by name or slug" autocomplete="off">
+    <label class="field">
+      <span>Filter</span>
+      <select id="filter">
+        <option value="all">All protocols</option>
+        <option value="watchlist">Watchlist only</option>
+        <option value="defi">DeFi</option>
+        <option value="lending">Lending</option>
+        <option value="bridge">Bridge</option>
+        <option value="other">Other</option>
+      </select>
     </label>
-    <select id="category" aria-label="Filter by category">
-      <option value="">All categories</option>
-    </select>
-    <button id="sort-toggle" type="button" aria-pressed="false">Value: high to low</button>
+    <label class="field">
+      <span>Search</span>
+      <input id="search" type="search" placeholder="Name or slug" autocomplete="off">
+    </label>
   </div>
 </header>
 
-<section class="model-card">
-  <h2>How the board is scored</h2>
-  <p>
-    Every row is a pure function of the sealed snapshot: TVL, protocol age,
-    category and the watchlist flag. The implied value is this radar's own
-    claim about what the record is worth if it stays as it is — not a
-    prediction of whether or when a token is issued. Farm plans are the
-    concrete steps a reader can take before or after a launch.
-  </p>
-  <p class="meta" id="snapshot-meta">Snapshot loaded.</p>
-</section>
+<main id="board" class="board">
+  <section class="stats" aria-label="Board summary">
+    <div class="stat"><span id="stat-count">0</span><label>Protocols</label></div>
+    <div class="stat"><span id="stat-value">0</span><label>Implied value (USD)</label></div>
+    <div class="stat"><span id="stat-watch">0</span><label>On watchlist</label></div>
+    <div class="stat"><span id="stat-median">0</span><label>Median value</label></div>
+  </section>
 
-<main id="board" class="board" aria-live="polite">
   <table class="rank">
     <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
     <thead>
       <tr>
-        <th scope="col" class="col-rank">Rank</th>
-        <th scope="col" class="col-name">Protocol</th>
-        <th scope="col" class="col-cat">Category</th>
-        <th scope="col" class="col-value">Implied value</th>
-        <th scope="col" class="col-steps">Farm plan</th>
+        <th scope="col" class="num">#</th>
+        <th scope="col">Protocol</th>
+        <th scope="col" class="num">Value</th>
+        <th scope="col">Category</th>
+        <th scope="col" class="num">TVL</th>
+        <th scope="col">Status</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
-  <p id="empty" class="empty" hidden>No protocols match this filter.</p>
+  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
-  <div class="drawer-scrim" data-close></div>
-  <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Protocol detail">
-    <button class="drawer-close" type="button" data-close aria-label="Close detail">&times;</button>
+<aside id="drawer" class="drawer" hidden aria-hidden="true">
+  <div class="drawer-head">
     <h2 id="drawer-title">Protocol</h2>
-    <dl class="facts" id="drawer-facts"></dl>
-    <h3>Farm plan</h3>
-    <ol class="steps" id="drawer-steps"></ol>
+    <button id="drawer-close" type="button" aria-label="Close details">Close</button>
   </div>
+  <dl class="facts">
+    <div><dt>Slug</dt><dd id="d-slug"></dd></div>
+    <div><dt>Implied value</dt><dd id="d-value"></dd></div>
+    <div><dt>Category</dt><dd id="d-category"></dd></div>
+    <div><dt>TVL</dt><dd id="d-tvl"></dd></div>
+    <div><dt>Age</dt><dd id="d-age"></dd></div>
+    <div><dt>Watchlist</dt><dd id="d-watch"></dd></div>
+  </dl>
+  <h3>Farm plan</h3>
+  <ol id="d-steps" class="steps"></ol>
+  <p class="note">The board's implied value is this entry's own claim, not one make.fun makes. This radar does not predict whether or when a token is issued.</p>
 </aside>
 
 <footer class="foot">
-  <span>Static dashboard, no network. Data comes from <code>data.js</code> beside this page.</span>
-  <span id="foot-count"></span>
+  <p>Static dashboard, no framework and no network. Data comes from <code>data.js</code> written beside this page.</p>
 </footer>
 
 <script src="data.js"></script>
