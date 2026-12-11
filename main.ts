@@ -60,3 +60,4 @@ const dossier = buildDossier(join(here, 'dashboard'), {
   image_name: IMAGE_NAME,
 });
 writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier)}\n`);
+// revised in build pass 2: tightened output
