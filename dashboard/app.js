@@ -15,198 +15,196 @@
   var radar = DATA.radar || {};
   var model = DATA.model || {};
 
-  // ---- tiny helpers -------------------------------------------------------
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = text;
-    return n;
-  }
-  function money(v) {
-    if (typeof v !== 'number' || !isFinite(v)) return '—';
-    if (v >= 1e9) return '$' + (v / 1e9).toFixed(2) + 'B';
-    if (v >= 1e6) return '$' + (v / 1e6).toFixed(2) + 'M';
-    if (v >= 1e3) return '$' + (v / 1e3).toFixed(1) + 'K';
-    return '$' + Math.round(v).toLocaleString('en-US');
-  }
-  function esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-  function slugOf(r) { return String(r.slug || ''); }
+  // ---- helpers ----------------------------------------------------------
 
-  // ---- state -------------------------------------------------------------
-  var state = {
-    query: '',
-    cat: 'all',
-    minRank: 1,
-    maxRank: rows.length,
-    sort: 'rank',
-    open: null
-  };
-
-  // ---- derived facets ----------------------------------------------------
-  function categories() {
-    var seen = {}, out = [];
-    rows.forEach(function (r) {
-      var c = r.category || 'other';
-      if (!seen[c]) { seen[c] = 1; out.push(c); }
-    });
-    out.sort();
-    return out;
-  }
-  function watchlist() {
-    var w = radar.watchlist || [];
-    var set = {};
-    w.forEach(function (s) { set[String(s)] = 1; });
-    return set;
-  }
-  function filtered() {
-    var q = state.query.trim().toLowerCase();
-    var wl = watchlist();
-    return rows.filter(function (r) {
-      if (r.rank < state.minRank || r.rank > state.maxRank) return false;
-      if (state.cat !== 'all' && (r.category || 'other') !== state.cat) return false;
-      if (q) {
-        var hay = (r.name + ' ' + r.slug + ' ' + (r.category || '')).toLowerCase();
-        if (hay.indexOf(q) < 0) return false;
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (k === 'class') node.className = attrs[k];
+        else if (k === 'text') node.textContent = attrs[k];
+        else if (k.slice(0, 2) === 'on' && typeof attrs[k] === 'function') {
+          node.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+        } else if (attrs[k] != null) node.setAttribute(k, attrs[k]);
       }
-      return true;
-    }).sort(function (a, b) {
-      if (state.sort === 'value') return b.implied_value_usd - a.implied_value_usd;
-      if (state.sort === 'name') return a.name.localeCompare(b.name);
-      return a.rank - b.rank;
-    });
+    }
+    appendChildren(node, children);
+    return node;
   }
 
-  // ---- board rendering ---------------------------------------------------
-  function renderBoard() {
-    app.innerHTML = '';
-    var head = el('div', 'row head');
-    head.appendChild(el('span', 'c-rank', '#'));
-    head.appendChild(el('span', 'c-name', 'Protocol'));
-    head.appendChild(el('span', 'c-cat', 'Category'));
-    head.appendChild(el('span', 'c-val', 'Implied value'));
-    head.appendChild(el('span', 'c-watch', 'Watch'));
-    app.appendChild(head);
-
-    var list = filtered();
-    if (!list.length) {
-      var empty = el('div', 'empty', 'No protocol matches this filter.');
-      app.appendChild(empty);
-      return;
+  function appendChildren(node, children) {
+    if (children == null) return;
+    if (!Array.isArray(children)) children = [children];
+    for (var i = 0; i < children.length; i++) {
+      var child = children[i];
+      if (child == null) continue;
+      node.appendChild(
+        typeof child === 'string' ? document.createTextNode(child) : child
+      );
     }
-    var wl = watchlist();
-    list.forEach(function (r) {
-      var row = el('div', 'row' + (wl[slugOf(r)] ? ' is-watch' : ''));
-      row.dataset.slug = slugOf(r);
-      row.appendChild(el('span', 'c-rank', String(r.rank)));
-      var name = el('span', 'c-name');
-      name.appendChild(el('span', 'name', r.name || r.slug));
-      name.appendChild(el('span', 'slug', slugOf(r)));
-      row.appendChild(name);
-      row.appendChild(el('span', 'c-cat', r.category || 'other'));
-      row.appendChild(el('span', 'c-val', money(r.implied_value_usd)));
-      row.appendChild(el('span', 'c-watch', wl[slugOf(r)] ? '★' : ''));
-      row.addEventListener('click', function () { openDrawer(r); });
-      app.appendChild(row);
+  }
+
+  function money(n) {
+    if (n == null || isNaN(n)) return '—';
+    if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
+    return '$' + Math.round(n);
+  }
+
+  function pct(n) {
+    if (n == null || isNaN(n)) return '—';
+    return (n * 100).toFixed(1) + '%';
+  }
+
+  function slugClass(slug) {
+    return String(slug || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  // ---- model blurb ------------------------------------------------------
+
+  function renderModel() {
+    var host = document.getElementById('model');
+    if (!host) return;
+    var parts = [];
+    if (model.name) parts.push(model.name);
+    if (model.weights) {
+      for (var k in model.weights) {
+        parts.push(k + ' × ' + model.weights[k]);
+      }
+    }
+    if (model.note) parts.push(model.note);
+    host.textContent = parts.join(' · ');
+  }
+
+  // ---- radar summary ----------------------------------------------------
+
+  function renderRadar() {
+    var host = document.getElementById('radar');
+    if (!host) return;
+    var bits = [];
+    if (radar.watchlist && radar.watchlist.length) {
+      bits.push('Watchlist: ' + radar.watchlist.length + ' protocols');
+    }
+    if (radar.total) bits.push('Scored: ' + radar.total);
+    if (radar.top) bits.push('Top: ' + (radar.top.name || '') + ' at ' + money(radar.top.implied_value_usd));
+    host.textContent = bits.join(' · ');
+  }
+
+  // ---- board rows -------------------------------------------------------
+
+  function renderRow(row, index) {
+    var slug = slugClass(row.slug);
+    var tr = el('tr', { class: 'row', 'data-slug': slug });
+
+    tr.appendChild(el('td', { class: 'rank' }, String(row.rank)));
+    tr.appendChild(
+      el('td', { class: 'name' }, [
+        el('span', { class: 'name-text', text: row.name || row.slug }),
+        row.slug ? el('span', { class: 'slug', text: row.slug }) : null,
+      ])
+    );
+    tr.appendChild(el('td', { class: 'value' }, money(row.implied_value_usd)));
+    tr.appendChild(
+      el('td', { class: 'tvl' }, money(row.tvl_usd))
+    );
+    tr.appendChild(
+      el('td', { class: 'watch' }, row.watchlist ? 'yes' : 'no')
+    );
+    tr.appendChild(el('td', { class: 'steps', text: String(row.farm_steps.length) }));
+
+    tr.addEventListener('click', function () {
+      openDrawer(row);
     });
+
+    return tr;
+  }
+
+  function renderBoard() {
+    var tbody = document.getElementById('rows');
+    if (!tbody) return;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < rows.length; i++) {
+      frag.appendChild(renderRow(rows[i], i));
+    }
+    tbody.appendChild(frag);
   }
 
   // ---- drawer -----------------------------------------------------------
-  function openDrawer(r) {
-    state.open = slugOf(r);
+
+  var drawer = null;
+
+  function openDrawer(row) {
+    closeDrawer();
+    drawer = el('div', { class: 'drawer', role: 'dialog', 'aria-modal': 'true' });
+
+    drawer.appendChild(
+      el('header', { class: 'drawer-head' }, [
+        el('h2', { text: row.name || row.slug }),
+        row.slug ? el('code', { class: 'drawer-slug', text: row.slug }) : null,
+        el('button', { class: 'close', text: '×', onclick: closeDrawer }),
+      ])
+    );
+
+    var body = el('div', { class: 'drawer-body' });
+
+    body.appendChild(
+      el('section', { class: 'kv' }, [
+        el('div', { class: 'kv-row' }, [
+          el('span', { class: 'kv-k', text: 'Rank' }),
+          el('span', { class: 'kv-v', text: String(row.rank) }),
+        ]),
+        el('div', { class: 'kv-row' }, [
+          el('span', { class: 'kv-k', text: 'Implied value' }),
+          el('span', { class: 'kv-v', text: money(row.implied_value_usd) }),
+        ]),
+        el('div', { class: 'kv-row' }, [
+          el('span', { class: 'kv-k', text: 'TVL' }),
+          el('span', { class: 'kv-v', text: money(row.tvl_usd) }),
+        ]),
+        el('div', { class: 'kv-row' }, [
+          el('span', { class: 'kv-k', text: 'Watchlist' }),
+          el('span', { class: 'kv-v', text: row.watchlist ? 'yes' : 'no' }),
+        ]),
+      ])
+    );
+
+    body.appendChild(
+      el('section', { class: 'plan' }, [
+        el('h3', { text: 'Farm plan' }),
+        el('ol', { class: 'steps' },
+          (row.farm_steps || []).map(function (s) {
+            return el('li', { text: s });
+          })
+        ),
+      ])
+    );
+
+    drawer.appendChild(body);
+    document.body.appendChild(drawer);
     document.body.classList.add('drawer-open');
-    var d = document.getElementById('drawer');
-    if (!d) return;
-    d.innerHTML = '';
-    var title = el('div', 'd-title', r.name || r.slug);
-    var sub = el('div', 'd-sub', '#' + r.rank + ' · ' + (r.category || 'other') + ' · ' + slugOf(r));
-    d.appendChild(title);
-    d.appendChild(sub);
-
-    var val = el('div', 'd-value', money(r.implied_value_usd));
-    val.appendChild(el('span', 'd-value-label', 'implied value if the record stayed as it is'));
-    d.appendChild(val);
-
-    var steps = r.farm_steps || [];
-    if (steps.length) {
-      d.appendChild(el('h4', '', 'Farm plan'));
-      var ol = el('ol', 'steps');
-      steps.forEach(function (s) {
-        var li = el('li', '', s);
-        ol.appendChild(li);
-      });
-      d.appendChild(ol);
-    }
-
-    var close = el('button', 'd-close', 'Close');
-    close.addEventListener('click', closeDrawer);
-    d.appendChild(close);
+    var closeBtn = drawer.querySelector('.close');
+    if (closeBtn) closeBtn.focus();
   }
+
   function closeDrawer() {
-    state.open = null;
+    if (drawer && drawer.parentNode) drawer.parentNode.removeChild(drawer);
+    drawer = null;
     document.body.classList.remove('drawer-open');
   }
 
-  // ---- controls ---------------------------------------------------------
-  function wireControls() {
-    var search = document.getElementById('search');
-    if (search) {
-      search.addEventListener('input', function () {
-        state.query = search.value || '';
-        renderBoard();
-      });
-    }
-    var cats = document.getElementById('cats');
-    if (cats) {
-      cats.addEventListener('change', function (e) {
-        state.cat = e.target.value || 'all';
-        renderBoard();
-      });
-    }
-    var sortSel = document.getElementById('sort');
-    if (sortSel) {
-      sortSel.addEventListener('change', function (e) {
-        state.sort = e.target.value || 'rank';
-        renderBoard();
-      });
-    }
-    var minR = document.getElementById('min-rank');
-    var maxR = document.getElementById('max-rank');
-    function onRange() {
-      state.minRank = parseInt(minR && minR.value, 10) || 1;
-      state.maxRank = parseInt(maxR && maxR.value, 10) || rows.length;
-      if (state.maxRank > rows.length) state.maxRank = rows.length;
-      if (state.minRank > state.maxRank) state.minRank = state.maxRank;
-      renderBoard();
-    }
-    if (minR) minR.addEventListener('input', onRange);
-    if (maxR) maxR.addEventListener('input', onRange);
+  // ---- keyboard ---------------------------------------------------------
 
-    document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeDrawer();
-    });
-  }
-
-  // ---- model blurb -------------------------------------------------------
-  function renderModel() {
-    var box = document.getElementById('model');
-    if (!box) return;
-    var m = model;
-    box.innerHTML = '';
-    box.appendChild(el('h3', '', 'How the board is scored'));
-    var lines = [];
-    if (m && m.shape) lines.push(m.shape);
-    if (m && m.weights) lines.push('Weights: ' + m.weights);
-    if (m && m.note) lines.push(m.note);
-    if (!lines.length) lines.push('TVL carries most of the weight; age and category modulate it.');
-    lines.forEach(function (l) { box.appendChild(el('p', '', l)); });
-  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDrawer();
+  });
 
   // ---- boot -------------------------------------------------------------
-  renderBoard();
-  wireControls();
+
   renderModel();
+  renderRadar();
+  renderBoard();
 })();
