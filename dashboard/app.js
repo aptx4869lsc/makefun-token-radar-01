@@ -12,13 +12,18 @@
     });
   }
 
+  function money(n) {
+    return '$' + Number(n).toLocaleString('en-US');
+  }
+
   function rows() {
-    var out = DATA.rows.filter(function (r) {
-      if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0) return false;
-      return true;
-    });
-    var key = state.sort === 'score' ? 'impliedValue' : state.sort === 'risk' ? 'risk' : 'momentum';
+    var out = DATA.rows.slice();
+    if (state.category !== 'all') out = out.filter(function (r) { return r.category === state.category; });
+    if (state.q) {
+      var q = state.q.toLowerCase();
+      out = out.filter(function (r) { return (r.name + ' ' + r.id + ' ' + r.farm_plan).toLowerCase().indexOf(q) >= 0; });
+    }
+    var key = state.sort === 'score' ? 'implied_value_usd' : state.sort === 'tvl' ? 'tvl' : 'risk_score';
     out.sort(function (a, b) {
       var d = (a[key] - b[key]) * state.dir;
       if (d !== 0) return d;
@@ -29,44 +34,41 @@
 
   function render() {
     var list = rows();
-    var cats = ['all'].concat(DATA.rows.map(function (r) { return r.category; }).filter(function (v, i, a) { return a.indexOf(v) === i; }));
-    var html = '<h1>Token Radar</h1>';
-    html += '<p class="sub">Pre-token protocols ranked by implied value. ' + esc(DATA.model) + '.</p>';
+    if (!list.length) {
+      app.innerHTML = '<p class="empty">No protocol matches this filter.</p>';
+      return;
+    }
+    var html = '<header><h1>Token Radar</h1><p class="sub">Pre-token protocols ranked by implied value. ' + DATA.count + ' protocols, ' + money(DATA.total_implied_usd) + ' total.</p></header>';
     html += '<div class="controls">';
-    html += '<input id="q" type="search" placeholder="Filter by name" value="' + esc(state.q) + '">';
+    html += '<input id="q" type="search" placeholder="Search name or id" value="' + esc(state.q) + '">';
     html += '<select id="cat">';
-    cats.forEach(function (c) {
-      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+    html += '<option value="all">All categories</option>';
+    DATA.categories.forEach(function (c) {
+      html += '<option value="' + esc(c) + '"' + (c === state.category ? ' selected' : '') + '>' + esc(c) + '</option>';
     });
     html += '</select>';
     html += '<select id="sort">';
-    [['score', 'Implied value'], ['momentum', 'Momentum'], ['risk', 'Risk']].forEach(function (s) {
-      html += '<option value="' + s[0] + '"' + (state.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
+    [['score', 'Implied value'], ['tvl', 'TVL'], ['risk', 'Risk']].forEach(function (pair) {
+      html += '<option value="' + pair[0] + '"' + (pair[0] === state.sort ? ' selected' : '') + '>' + pair[1] + '</option>';
     });
     html += '</select>';
+    html += '<button id="dir">Sort ' + (state.dir < 0 ? 'desc' : 'asc') + '</button>';
     html += '</div>';
-    html += '<table><thead><tr>';
-    ['#', 'Protocol', 'Category', 'Implied', 'Momentum', 'Risk', 'Farm plan'].forEach(function (h) {
-      html += '<th>' + h + '</th>';
-    });
-    html += '</tr></thead><tbody>';
-    if (!list.length) {
-      html += '<tr><td colspan="7" class="plan">No protocols match.</td></tr>';
-    }
-    list.forEach(function (r, i) {
-      html += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.category) + '</td>';
-      html += '<td>' + r.impliedValue.toFixed(2) + '</td>';
-      html += '<td class="' + (r.momentum >= 0 ? 'pos' : 'neg') + '">' + r.momentum.toFixed(1) + '</td>';
-      html += '<td class="' + (r.risk > 40 ? 'neg' : '') + '">' + r.risk.toFixed(1) + '</td>';
-      html += '<td class="plan">' + esc(r.farmPlan) + '</td></tr>';
+    html += '<table><thead><tr><th>Protocol</th><th class="num">Implied value</th><th class="num">TVL</th><th class="num">Risk</th><th>Farm plan</th></tr></thead><tbody>';
+    list.forEach(function (r) {
+      html += '<tr><td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.id) + '</small></td>';
+      html += '<td class="num">' + esc(r.implied_value_text) + '</td>';
+      html += '<td class="num">' + money(r.tvl) + '</td>';
+      html += '<td class="num' + (r.risk_score > 70 ? ' negative' : '') + '">' + r.risk_score + '</td>';
+      html += '<td><span class="plan">' + esc(r.farm_plan) + '</span></td></tr>';
     });
     html += '</tbody></table>';
-    html += '<div class="model">Model: ' + esc(DATA.model) + '. Implied value is this board\'s own claim, not make.fun\'s.</div>';
-    app.setAttribute('aria-busy', 'false');
     app.innerHTML = html;
+    app.setAttribute('aria-busy', 'false');
     document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; render(); });
     document.getElementById('cat').addEventListener('change', function (e) { state.category = e.target.value; render(); });
     document.getElementById('sort').addEventListener('change', function (e) { state.sort = e.target.value; render(); });
+    document.getElementById('dir').addEventListener('click', function () { state.dir = -state.dir; render(); });
   }
 
   render();

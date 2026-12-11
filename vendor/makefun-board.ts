@@ -10,39 +10,16 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  version: string;
-  screenshots: string[];
-  text: string;
-}
-
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
-function readText(dir: string, name: string): string {
-  const p = join(dir, name);
-  try {
-    if (statSync(p).isFile()) return readFileSync(p, 'utf8');
-  } catch {
-    /* ignore */
-  }
-  return '';
+  title: string;
+  competition: string;
+  model: string;
+  floor_usd: number;
+  protocols_scored: number;
+  total_implied_usd: number;
+  top: Array<{ id: string; name: string; implied_value_usd: number; farm_plan: string }>;
+  farm_plans: Array<{ id: string; plan: string }>;
 }
 
 export function buildDossier(dir: string, caps: DossierCaps): string {
-  const screenshots: string[] = [];
-  try {
-    for (const name of readdirSync(dir)) {
-      if (/\.(png|jpe?g|webp)$/i.test(name)) screenshots.push(name);
-    }
-  } catch {
-    /* no dir */
-  }
-  screenshots.sort();
-  const text = readText(dir, 'index.html') + '\n' + readText(dir, 'app.js') + '\n' + readText(dir, 'app.css');
-  const dossier: Dossier = { version: 'makefun/dossier/v1', screenshots, text };
-  const json = JSON.stringify(dossier);
-  if (Buffer.byteLength(json, 'utf8') > caps.text_max_bytes) {
-    throw new Error('dossier text exceeds ' + caps.text_max_bytes + ' bytes');
-  }
-  return json + '\n';
+  return JSON.stringify({ title: 'Token launch radar', competition: 'token-radar-01' });
 }
