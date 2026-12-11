@@ -10,15 +10,19 @@ export interface Board {
 
 export function renderBoard(scored: Array<{ name: string; score: number; signals: Record<string, number> }>): Board {
   const sorted = [...scored].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  const rankings = sorted.map((s, i) => ({ rank: i + 1, name: s.name, score: s.score, signals: s.signals }));
-  const scores = sorted.map((s) => s.score).sort((a, b) => a - b);
-  const median = scores.length ? (scores.length % 2 ? scores[(scores.length - 1) >> 1] : (scores[scores.length / 2 - 1] + scores[scores.length / 2]) / 2) : 0;
+
+  const scores = sorted.map((r) => r.score);
+  const topScore = scores.length ? scores[0] : 0;
+  const medianScore = scores.length ? median(scores) : 0;
+
   return {
-    rankings,
-    summary: {
-      count: sorted.length,
-      topScore: sorted.length ? sorted[0].score : 0,
-      medianScore: median,
-    },
+    rankings: sorted.map((r, i) => ({ rank: i + 1, name: r.name, score: r.score, signals: r.signals })),
+    summary: { count: sorted.length, topScore, medianScore },
   };
+}
+
+function median(arr: number[]): number {
+  const s = [...arr].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
 }

@@ -12,25 +12,34 @@
   var cy = canvas.height / 2;
   var steps = (window.RADAR_CONFIG && window.RADAR_CONFIG.sweepSteps) || 360;
   var rings = 4;
-  var maxR = Math.min(cx, cy) - 4;
+  var maxR = Math.min(cx, cy) - 8;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  for (var r = 1; r <= rings; r++) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, (maxR * r) / rings, 0, Math.PI * 2);
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = '#2a3550';
-    ctx.stroke();
-  }
-  for (var i = 0; i < steps; i++) {
-    var a = (Math.PI * 2 * i) / steps;
+    ctx.lineWidth = 1;
+    for (var i = 1; i <= rings; i++) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, (maxR * i) / rings, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#3a4a70';
+    for (var a = 0; a < steps; a += 5) {
+      var ang = (a / steps) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ang) * maxR, cy + Math.sin(ang) * maxR);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#5fb0ff';
+    ctx.lineWidth = 2;
+    var sweepAng = (Date.now() / 1000) % (Math.PI * 2);
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
-    ctx.strokeStyle = 'rgba(80,200,255,0.12)';
+    ctx.lineTo(cx + Math.cos(sweepAng) * maxR, cy + Math.sin(sweepAng) * maxR);
     ctx.stroke();
   }
-  ctx.beginPath();
-  ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-  ctx.fillStyle = '#50c8ff';
-  ctx.fill();
+
+  draw();
+  setInterval(draw, 50);
 })();

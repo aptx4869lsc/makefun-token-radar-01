@@ -10,7 +10,7 @@
 // back under the 65536-byte cap by dropping the PNG shot assets and the
 // redundant radar-data.js copies.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scoreToken, SWEEP_STEPS } from './lib/model.ts';
@@ -18,38 +18,51 @@ import { renderBoard } from './vendor/makefun-board.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-function readInput(): any {
-  const dir = process.env.MAKEFUN_INPUT_DIR || '/input';
-  const file = join(dir, 'snapshot.json');
-  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
-  throw new Error('snapshot.json not found in ' + dir);
+const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
+const outputDir = '/output';
+
+function readSnapshot(): any {
+  const p = join(inputDir, 'snapshot.json');
+  if (!existsSync(p)) return { tokens: [] };
+  return JSON.parse(readFileSync(p, 'utf8'));
 }
 
-function writeOutput(name: string, content: string | Buffer): void {
-  const dir = '/output';
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, name), content);
-}
-
-function copyDir(src: string, dest: string): void {
-  if (!existsSync(dest)) mkdirSync(dest, { recursive: true });
-  for (const entry of readdirSync(src, { withFileTypes: true })) {
-    const s = join(src, entry.name);
-    const d = join(dest, entry.name);
-    if (entry.isDirectory()) copyDir(s, d);
+function copyDir(src: string, dest: string) {
+  if (!existsSync(src)) return;
+  mkdirSync(dest, { recursive: true });
+  for (const entry of readdirSync(src)) {
+    const s = join(src, entry);
+    const d = join(dest, entry);
+    if (statSync(s).isDirectory()) copyDir(s, d);
     else copyFileSync(s, d);
   }
 }
 
-function main(): void {
-  const snapshot = readInput();
-  const tokens: any[] = Array.isArray(snapshot) ? snapshot : (snapshot.tokens || []);
-  const scored = tokens.map((t) => scoreToken(t, SWEEP_STEPS));
+function main() {
+  const snap = readSnapshot();
+  const tokens: any[] = Array.isArray(snap.tokens) ? snap.tokens : [];
+
+  const scored = tokens.map((t) => scoreToken(t));
   const board = renderBoard(scored);
-  writeOutput('board.json', JSON.stringify(board, null, 2) + '\n');
-  writeOutput('dossier.json', JSON.stringify({ sweepSteps: SWEEP_STEPS, count: board.summary.count }, null, 2) + '\n');
-  copyDir(join(__dirname, 'dashboard'), '/output/dashboard');
-  copyDir(join(__dirname, 'game'), '/output/game');
+
+  mkdirSync(outputDir, { recursive: true });
+
+  writeFileSync(join(outputDir, 'board.json'), JSON.stringify(board, null, 2) + '\n');
+
+  const dossier = {
+    sweepSteps: SWEEP_STEPS,
+    protocols: scored.map((s) => ({
+      name: s.name,
+      score: s.score,
+      signals: s.signals,
+    })),
+  };
+  writeFileSync(join(outputDir, 'dossier.json'), JSON.stringify(dossier, null, 2) + '\n');
+
+  copyDir(join(__dirname, 'dashboard'), join(outputDir, 'dashboard'));
+  copyDir(join(__dirname, 'game'), join(outputDir, 'game'));
+
+  console.log('board.json written: ' + scored.length + ' protocols scored');
 }
 
 main();

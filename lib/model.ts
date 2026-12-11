@@ -15,45 +15,51 @@ export interface TokenScore {
   signals: Record<string, number>;
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
+export function scoreToken(token: any): TokenScore {
+  const mc = num(token.marketCap);
+  const vol = num(token.volume24h);
+  const liq = num(token.liquidity);
+  const holders = num(token.holders);
+  const conc = num(token.concentration);
+  const raise = num(token.raiseSize);
+
+  const sMc = norm(mc, 1e6, 5e8);
+  const sVol = norm(vol, 1e4, 2e7);
+  const sLiq = norm(liq, 5e4, 1e7);
+  const sHolders = norm(Math.log10(Math.max(holders, 1)), 2, 6);
+  const sConc = 100 - norm(conc, 0.05, 0.6);
+  const sRaise = norm(raise, 1e5, 5e7);
+
+  const score = Math.round(
+    sMc * 0.22 +
+    sVol * 0.18 +
+    sLiq * 0.20 +
+    sHolders * 0.15 +
+    sConc * 0.15 +
+    sRaise * 0.10
+  );
+
+  return {
+    name: String(token.name || 'unknown'),
+    score: Math.max(0, Math.min(100, score)),
+    signals: {
+      marketCap: sMc,
+      volume: sVol,
+      liquidity: sLiq,
+      holders: sHolders,
+      concentration: sConc,
+      raise: sRaise,
+    },
+  };
 }
 
-function norm(v: number, max: number): number {
-  if (max <= 0) return 0;
-  return clamp((v / max) * 100, 0, 100);
+function num(v: any): number {
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  return Number.isFinite(n) ? n : 0;
 }
 
-export function scoreToken(token: any, _sweepSteps: number): TokenScore {
-  const mcap = Number(token.marketCap) || 0;
-  const vol24 = Number(token.volume24h) || 0;
-  const liq = Number(token.liquidity) || 0;
-  const holders = Number(token.holders) || 0;
-  const conc = Number(token.holderConcentration) || 0;
-  const raise = Number(token.raiseSize) || 0;
-
-  const maxMcap = Math.max(1, ...[].map(() => 1));
-  const signals: Record<string, number> = {
-    marketCap: norm(mcap, 1e9),
-    volume: norm(vol24, 5e7),
-    liquidity: norm(liq, 2e7),
-    holders: norm(holders, 50000),
-    concentration: clamp(100 - conc, 0, 100),
-    raise: norm(raise, 5e7),
-  };
-
-  const weights: Record<string, number> = {
-    marketCap: 0.25,
-    volume: 0.2,
-    liquidity: 0.2,
-    holders: 0.15,
-    concentration: 0.1,
-    raise: 0.1,
-  };
-
-  let score = 0;
-  for (const k of Object.keys(weights)) score += signals[k] * weights[k];
-  score = Math.round(score);
-
-  return { name: String(token.name || 'unknown'), score, signals };
+function norm(v: number, lo: number, hi: number): number {
+  if (hi <= lo) return 0;
+  const x = (v - lo) / (hi - lo);
+  return Math.max(0, Math.min(100, Math.round(x * 100)));
 }
