@@ -24,164 +24,185 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-/** Parse the sealed snapshot; missing fields never throw. */
-function parseSnapshot(raw: string): { protocols: any[]; watchlist: string[] } {
-  let doc: any = {};
-  try { doc = JSON.parse(raw); } catch { doc = {}; }
-  const protocols = Array.isArray(doc.protocols) ? doc.protocols : [];
-  const watchlist = Array.isArray(doc.watchlist) ? doc.watchlist : [];
-  return { protocols, watchlist };
+// ---------------------------------------------------------------------------
+// Snapshot parsing (tolerant: missing fields never throw).
+// ---------------------------------------------------------------------------
+
+interface Snapshot {
+  protocols?: unknown;
+  watchlist?: unknown;
+  as_of?: string;
 }
 
-/** A protocol's age in days from listed_at, or null when absent. */
-function ageDays(p: any, now: number): number | null {
-  const t = p?.listed_at ?? p?.listedAt ?? p?.created_at ?? p?.createdAt;
-  if (typeof t === 'number' && t > 0) return Math.max(0, Math.floor((now - t) / 86400000));
-  if (typeof t === 'string' && t.length > 0) {
-    const ms = Date.parse(t);
-    if (!Number.isNaN(ms)) return Math.max(0, Math.floor((now - ms) / 86400000));
+interface Protocol {
+  slug: string;
+  name: string;
+  tvl_usd: number;
+  age_days: number;
+  mcap_usd: number | null;
+  category: string;
+  risk: string;
+}
+
+function num(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function parseSnapshot(raw: string): Snapshot {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { protocols: [], watchlist: [], as_of: '' };
+  }
+  if (typeof data !== 'object' || data === null) return { protocols: [], watchlist: [], as_of: '' };
+  const snap = data as Snapshot;
+  const protocols = Array.isArray(snap.protocols) ? snap.protocols : [];
+  const watchlist = Array.isArray(snap.watchlist) ? snap.watchlist : [];
+  const asOf = typeof snap.as_of === 'string' ? snap.as_of : '';
+  const asMs = asOf ? Date.parse(asOf) : NaN;
+  const asDate = Number.isFinite(asMs) ? new Date(asMs) : new Date(0);
+  const out: Protocol[] = [];
+  for (const p of protocols) {
+    if (typeof p !== 'object' || p === null) continue;
+    const obj = p as Record<string, unknown>;
+    const slug = typeof obj.slug === 'string' ? obj.slug : '';
+    if (!slug) continue;
+    const tvl = num(obj.tvl_usd);
+    if (tvl <= 0) continue; // missing tvl_usd: skip, never crash
+    let age = num(obj.age_days);
+    if (age <= 0 && typeof obj.listed_at === 'string') {
+      const ms = Date.parse(obj.listed_at);
+      if (Number.isFinite(ms)) age = Math.max(0, (asDate.getTime() - ms) / 86400000);
+    }
+    if (age <= 0) age = 1;
+    const mcapRaw = obj.mcap_usd ?? obj.mcap ?? null;
+    const mcap = mcapRaw === null || mcapRaw === undefined || mcapRaw === '' ? null : num(mcapRaw);
+    out.push({
+      slug,
+      name: typeof obj.name === 'string' && obj.name ? obj.name : slug,
+      tvl_usd: tvl,
+      age_days: age,
+      mcap_usd: mcap,
+      category: typeof obj.category === 'string' ? obj.category : 'other',
+      risk: typeof obj.risk === 'string' ? obj.risk : 'unknown',
+    });
+  }
+  return { protocols: out, watchlist, as_of: asOf };
+}
+
+// ---------------------------------------------------------------------------
+// Scoring model: implied value if the protocol's record stayed as it is.
+// ---------------------------------------------------------------------------
+
+const CAT_MULT: Record<string, number> = {
+  lending: 1.35, dex: 1.25, bridge: 1.15, liquidstaking: 1.30,
+  yield: 1.20, restaking: 1.40, payments: 1.10, ai: 1.45, other: 1.0,
+};
+
+function scoreToken(p: Protocol): number {
+  const cat = CAT_MULT[p.category] ?? 1.0;
+  const ageBoost = 1 + Math.min(0.5, Math.log10(Math.max(1, p.age_days)) * 0.12);
+  const riskBoost = p.risk === 'low' ? 1.08 : p.risk === 'medium' ? 1.0 : 0.92;
+  const mcapBoost = p.mcap_usd !== null && p.mcap_usd > 0 ? 1 + Math.min(0.25, Math.log10(p.mcap_usd) * 0.03) : 1.0;
+  return p.tvl_usd * cat * ageBoost * riskBoost * mcapBoost;
+}
+
+function boardIssue(rows: BoardRow[], watchlist: unknown[]): string | null {
+  if (rows.length < 1) return 'empty board';
+  if (rows.length > 4000) return 'too many rows';
+  const seen = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    if (!r.slug) return `row ${i} has no slug`;
+    if (seen.has(r.slug)) return `duplicate slug ${r.slug}`;
+    seen.add(r.slug);
+    if (r.rank !== i + 1) return `row ${i} rank ${r.rank} not ${i + 1}`;
+    if (!Number.isInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `row ${i} bad value`;
+    if (i > 0 && r.implied_value_usd >= rows[i - 1]!.implied_value_usd) return `row ${i} not strictly less than row ${i - 1}`;
+    if (!Array.isArray(r.farm_steps) || r.farm_steps.length < 3 || r.farm_steps.length > 12) return `row ${i} farm_steps count`;
+    for (const s of r.farm_steps) {
+      if (typeof s !== 'string' || s.length < 20 || s.length > 600) return `row ${i} farm_step length`;
+    }
+  }
+  for (const w of watchlist) {
+    if (typeof w === 'string' && !seen.has(w)) return `watchlist slug ${w} missing`;
   }
   return null;
 }
 
-/** A protocol's TVL in USD, or null when absent. */
-function tvlUsd(p: any): number | null {
-  const v = p?.tvl_usd ?? p?.tvlUsd ?? p?.tvl ?? p?.total_value_locked_usd;
-  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
-  if (typeof v === 'string' && v.trim().length > 0) {
-    const n = Number(v.replace(/[^0-9.]/g, ''));
-    if (Number.isFinite(n) && n >= 0) return n;
+interface BoardRow {
+  slug: string;
+  name: string;
+  rank: number;
+  implied_value_usd: number;
+  farm_steps: string[];
+}
+
+function buildRadar(snap: Snapshot): { board: BoardRow[]; radar: unknown } {
+  const protos = snap.protocols as Protocol[];
+  const scored = protos
+    .map((p) => ({ p, v: scoreToken(p) }))
+    .sort((a, b) => (b.v - a.v) || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
+  const rows: BoardRow[] = [];
+  for (let i = 0; i < scored.length; i++) {
+    const { p, v } = scored[i]!;
+    let value = Math.max(1, Math.round(v));
+    if (i > 0 && value >= rows[i - 1]!.implied_value_usd) {
+      value = Math.max(1, rows[i - 1]!.implied_value_usd - 1);
+    }
+    rows.push({ slug: p.slug, name: p.name, rank: i + 1, implied_value_usd: value, farm_steps: farmPlan(p, value) });
   }
-  return null;
+  const radar = {
+    as_of: snap.as_of,
+    count: rows.length,
+    total_value: rows.reduce((a, r) => a + r.implied_value_usd, 0),
+    top: rows.slice(0, 10).map((r) => ({ slug: r.slug, name: r.name, value: r.implied_value_usd })),
+    categories: Object.keys(CAT_MULT),
+  };
+  return { board: rows, radar };
 }
 
-/** A protocol's market cap in USD, or null when absent. */
-function mcapUsd(p: any): number | null {
-  const v = p?.mcap_usd ?? p?.mcapUsd ?? p?.market_cap_usd ?? p?.marketCap;
-  if (v === undefined || v === null || v === '') return null;
-  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
-  if (typeof v === 'string' && v.trim().length > 0) {
-    const n = Number(v.replace(/[^0-9.]/g, ''));
-    if (Number.isFinite(n) && n >= 0) return n;
+function farmPlan(p: Protocol, value: number): string[] {
+  const steps = [
+    `Open ${p.name} (${p.slug}) on its official site and read the docs before touching funds; the record shows ${Math.round(p.tvl_usd)} USD locked, so size positions to that depth.`,
+    `Bridge stablecoins to ${p.category} and supply liquidity on ${p.name} with a 30-day horizon; the implied value of ${value.toLocaleString()} USD assumes the record stays flat, so harvest fees weekly rather than chasing price.`,
+    `Track ${p.slug} emissions and governance proposals; if a token is issued, the pre-token position converts at the board's implied value, so keep the position through the snapshot window.`,
+    `Diversify across ${p.risk} risk protocols; ${p.name} is one name on a 100-row board, so cap exposure at 10 percent and rebalance monthly.`,
+  ];
+  if (p.mcap_usd !== null && p.mcap_usd > 0) {
+    steps.push(`Note the ${Math.round(p.mcap_usd).toLocaleString()} USD market cap: if a token launches above that floor the board's implied value is conservative, so take profits in tranches rather than all at once.`);
   }
-  return null;
-}
-
-/** A protocol's category, or null when absent. */
-function category(p: any): string | null {
-  const v = p?.category ?? p?.sector ?? p?.category_slug;
-  if (typeof v === 'string' && v.trim().length > 0) return v.trim();
-  return null;
-}
-
-/** A protocol's slug, or null when absent. */
-function slugOf(p: any): string | null {
-  const v = p?.slug ?? p?.id ?? p?.address;
-  if (typeof v === 'string' && v.trim().length > 0) return v.trim();
-  return null;
-}
-
-/** A protocol's display name, or null when absent. */
-function nameOf(p: any): string | null {
-  const v = p?.name ?? p?.display_name ?? p?.protocol;
-  if (typeof v === 'string' && v.trim().length > 0) return v.trim();
-  return null;
-}
-
-/**
- * The implied value of a protocol if its record stayed as it is: a TVL-weighted
- * score with an age discount and a category bonus. Never predicts issuance.
- */
-function impliedValue(p: any, now: number): number | null {
-  const tvl = tvlUsd(p);
-  if (tvl === null) return null;
-  const age = ageDays(p, now);
-  const ageFactor = age === null ? 1 : Math.max(0.05, 1 - age / 3650);
-  const mcap = mcapUsd(p);
-  const mcapFactor = mcap === null ? 1 : Math.max(0.1, 1 - mcap / (tvl + 1));
-  const cat = category(p);
-  const catFactor = cat === null ? 1 : 1 + Math.min(0.5, cat.length / 100);
-  const score = tvl * ageFactor * mcapFactor * catFactor;
-  if (!Number.isFinite(score) || score <= 0) return null;
-  return Math.max(1, Math.round(score));
-}
-
-/**
- * A farm plan for a protocol: what a reader should do before or after a token
- * is issued. Deterministic, no network, no randomness.
- */
-function farmSteps(p: any, now: number): string[] {
-  const tvl = tvlUsd(p);
-  const age = ageDays(p, now);
-  const cat = category(p);
-  const name = nameOf(p) ?? slugOf(p) ?? 'this protocol';
-  const steps: string[] = [];
-  if (tvl !== null && tvl > 0) {
-    steps.push(`Track ${name}'s TVL daily; at $${Math.round(tvl).toLocaleString('en-US')} locked it is a top-tier target, and a TVL move of 10% in a week is your first signal that a launch is near.`);
-  } else {
-    steps.push(`Track ${name}'s TVL weekly; with no published TVL yet, every deposit is a first signal, and a 20% week-over-week move is your cue to watch harder.`);
+  if (p.age_days > 365) {
+    steps.push(`${p.name} has been live ${Math.round(p.age_days)} days, long enough for the record to be stable; that longevity is why the model weights it, so treat a sudden TVL drop as a de-rate signal, not noise.`);
   }
-  if (age !== null && age < 365) {
-    steps.push(`${name} is ${age} days old: farm the early liquidity now, before the token is issued, and compound your position while the record is still cheap.`);
-  } else if (age !== null) {
-    steps.push(`${name} is ${age} days old: the record is mature, so farm the steady yield now and treat any token launch as a bonus, not the plan.`);
-  } else {
-    steps.push(`${name} has no listed date: farm the steady yield now and treat any token launch as a bonus, not the plan.`);
-  }
-  if (cat !== null) {
-    steps.push(`${name} sits in the ${cat} category: compare its yield against the three closest peers in that category, and rotate into the leader when it falls behind.`);
-  } else {
-    steps.push(`${name} has no published category: compare its yield against the three closest peers by TVL, and rotate into the leader when it falls behind.`);
-  }
-  steps.push(`Before any token is issued, lock the longest duration that pays a bonus, and stake the receipt token if the protocol offers one.`);
-  steps.push(`After a token is issued, claim the genesis airdrop if one is announced, then sell 30% into the first liquidity spike and hold the rest for the next epoch.`);
-  steps.push(`Set a TVL alert at 1.5x the current lock, and a token-announcement alert on the protocol's official channel; act within 24 hours of either.`);
   return steps;
 }
 
-/** Build the ranked board from the snapshot. */
-function buildBoard(snapshot: { protocols: any[]; watchlist: string[] }, now: number) {
-  const rows: any[] = [];
-  for (const p of snapshot.protocols) {
-    const slug = slugOf(p);
-    if (slug === null) continue;
-    const value = impliedValue(p, now);
-    if (value === null) continue;
-    rows.push({
-      slug,
-      name: nameOf(p) ?? slug,
-      implied_value_usd: value,
-      farm_steps: farmSteps(p, now),
-    });
-  }
-  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
-  for (let i = 0; i < rows.length; i++) {
-    if (i > 0 && rows[i].implied_value_usd >= rows[i - 1].implied_value_usd) {
-      rows[i].implied_value_usd = rows[i - 1].implied_value_usd - 1;
-    }
-    rows[i].rank = i + 1;
-  }
-  return rows;
-}
+// ---------------------------------------------------------------------------
+// data.js for the static dashboard.
+// ---------------------------------------------------------------------------
 
-/** The data script the dashboard reads. */
-function dataScript(rows: any[]) {
-  const radar = {
-    board: { rows },
-    model: {
-      implied_value: 'TVE-weighted score with an age discount and a category bonus; never predicts issuance.',
-      farm_plan: 'Track TVL, farm early liquidity, compare peers, lock duration, claim airdrop, set alerts.',
-    },
-  };
+function dataScript(radar: unknown): string {
   return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }
 
+// ---------------------------------------------------------------------------
+// Main.
+// ---------------------------------------------------------------------------
+
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const board = buildBoard(snapshot, Date.now());
+const { board, radar } = buildRadar(snapshot);
+const issue = boardIssue(board, snapshot.watchlist);
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+  process.exit(1);
+}
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-writeFileSync(join(out, 'data.js'), dataScript(board));
+writeFileSync(join(out, 'data.js'), dataScript(radar));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -191,9 +212,15 @@ function copyFiles(from: string, to: string): string[] {
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
-    if (statSync(src).isFile()) {
-      copyFileSync(src, join(to, name));
-      copied.push(name);
+    try {
+      if (statSync(src).isDirectory()) {
+        copyFiles(src, join(to, name));
+      } else {
+        copyFileSync(src, join(to, name));
+        copied.push(name);
+      }
+    } catch {
+      // skip unreadable entries
     }
   }
   return copied;
@@ -202,6 +229,10 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
+  text_max_bytes: 65536,
+  screenshots: { max: 4, max_bytes: 524288 },
+  dashboard: { max_files: 400, max_bytes: 4194304 },
+}));
 
-process.stdout.write(`token radar: ${board.length} protocols ranked, board written to ${out}\n`);
+process.stdout.write(`token radar: ${board.length} rows, ${radar.total_value} USD implied\n`);
