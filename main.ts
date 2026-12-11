@@ -66,7 +66,4 @@ function copyFiles(from: string, to: string): string[] {
 
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 
-const dossier = buildDossier({ board, radar });
-writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier)}\n`);
-
-process.stdout.write(`token radar: ${board.length} protocols scored, board written to ${out}\n`);
+writeFileSync(join(out, 'dossier.json'), JSON.stringify(buildDossier({ board, radar }), null, 2) + '\n');

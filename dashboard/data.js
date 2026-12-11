@@ -4,8 +4,6 @@
 window.BOARD = {
   sweepSteps: 360,
   rings: 4,
-  summary: { count: 0, topScore: 0, medianScore: 0 },
-  rankings: [],
-  plans: [],
+  protocols: [],
   model: 'six-signal blend'
 };

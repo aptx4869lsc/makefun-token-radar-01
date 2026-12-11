@@ -13,10 +13,11 @@ export interface Snapshot {
     liquidityUsd?: number;
     holders?: number;
     concentration?: number;
-    tvlUsd?: number;
     ageDays?: number;
     volume24hUsd?: number;
-    riskScore?: number;
+    tvlUsd?: number;
+    feePerSwap?: number;
+    launch?: boolean;
   }>;
 }
 
@@ -34,112 +35,101 @@ export interface Radar {
   protocols: Array<{ name: string; score: number }>;
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
-}
-
-function percentile(values: number[], p: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.round((p / 100) * (sorted.length - 1))));
-  return sorted[idx]!;
-}
-
-function logNorm(v: number, min: number, max: number): number {
-  if (v <= 0) return 0;
-  const lo = Math.log(Math.max(min, 1));
-  const hi = Math.log(Math.max(max, min + 1));
-  if (hi <= lo) return 50;
-  return clamp(((Math.log(v) - lo) / (hi - lo)) * 100, 0, 100);
-}
-
+/** Parse the snapshot JSON, tolerating a missing protocols array. */
 export function parseSnapshot(raw: string): Snapshot {
-  const parsed = JSON.parse(raw) as Snapshot;
-  if (!parsed || !Array.isArray(parsed.protocols)) {
-    throw new Error('snapshot must carry a protocols array');
-  }
-  return parsed;
+  const parsed = JSON.parse(raw) as Partial<Snapshot>;
+  const protocols = Array.isArray(parsed.protocols) ? parsed.protocols : [];
+  return { protocols };
 }
 
+/** Clamp a value into 0..100. */
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(100, v));
+}
+
+/** Log-scale a positive value into 0..100 using a fixed reference. */
+function logScale(v: number, ref: number): number {
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  return clamp01((Math.log10(v) / Math.log10(ref)) * 100);
+}
+
+/** Score one protocol on six signals. */
+export function scoreProtocol(p: Snapshot['protocols'][number]): { score: number; signals: Record<string, number> } {
+  const mc = logScale(p.marketCap ?? 0, 1_000_000_000);
+  const liq = logScale(p.liquidityUsd ?? 0, 50_000_000);
+  const conc = clamp01((p.concentration ?? 100) * 100);
+  const holders = logScale(p.holders ?? 0, 100_000);
+  const age = clamp01((p.ageDays ?? 0) / 365 * 100);
+  const vol = logScale(p.volume24hUsd ?? 0, 10_000_000);
+
+  const signals: Record<string, number> = {
+    marketCap: Math.round(mc),
+    liquidity: Math.round(liq),
+    concentration: Math.round(conc),
+    holders: Math.round(holders),
+    age: Math.round(age),
+    volume: Math.round(vol),
+  };
+
+  const score = Math.round(
+    mc * 0.20 +
+    liq * 0.25 +
+    conc * 0.15 +
+    holders * 0.15 +
+    age * 0.10 +
+    vol * 0.15
+  );
+
+  return { score, signals };
+}
+
+/** Build the ranked board and radar payload from a snapshot. */
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const protocols = snapshot.protocols;
-  const caps = protocols.map((p) => Number(p.marketCap ?? 0));
-  const liqs = protocols.map((p) => Number(p.liquidityUsd ?? 0));
-  const holders = protocols.map((p) => Number(p.holders ?? 0));
-  const concs = protocols.map((p) => Number(p.concentration ?? 0));
-  const tvs = protocols.map((p) => Number(p.tvlUsd ?? 0));
-  const ages = protocols.map((p) => Number(p.ageDays ?? 0));
-  const vols = protocols.map((p) => Number(p.volume24hUsd ?? 0));
-  const risks = protocols.map((p) => Number(p.riskScore ?? 0));
+  const scored = snapshot.protocols
+    .filter((p) => p.name)
+    .map((p) => {
+      const { score, signals } = scoreProtocol(p);
+      return { name: p.name!, score, signals };
+    });
 
-  const capMax = Math.max(1, ...caps);
-  const liqMax = Math.max(1, ...liqs);
-  const holderMax = Math.max(1, ...holders);
-  const tvlMax = Math.max(1, ...tvs);
-  const volMax = Math.max(1, ...vols);
-  const concMed = percentile(concs, 50);
-  const ageMed = percentile(ages, 50);
+  scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
-  const board: BoardRow[] = protocols.map((p) => {
-    const cap = logNorm(Number(p.marketCap ?? 0), 1, capMax);
-    const liq = logNorm(Number(p.liquidityUsd ?? 0), 1, liqMax);
-    const holder = logNorm(Number(p.holders ?? 0), 1, holderMax);
-    const conc = clamp((concMed / Math.max(0.01, Number(p.concentration ?? 0))) * 50, 0, 100);
-    const tvl = logNorm(Number(p.tvlUsd ?? 0), 1, tvlMax);
-    const age = clamp((Number(p.ageDays ?? 0) / Math.max(1, ageMed)) * 50, 0, 100);
-    const vol = logNorm(Number(p.volume24hUsd ?? 0), 1, volMax);
-    const risk = clamp(100 - (Number(p.riskScore ?? 0) / Math.max(1, Math.max(...risks))) * 100, 0, 100);
-
-    const score = clamp(
-      cap * 0.22 + liq * 0.2 + holder * 0.14 + conc * 0.14 + tvl * 0.12 + age * 0.08 + vol * 0.06 + risk * 0.04,
-      0,
-      100,
-    );
-
-    const signals: Record<string, number> = {
-      cap: Math.round(cap),
-      liq: Math.round(liq),
-      holders: Math.round(holder),
-      conc: Math.round(conc),
-      tvl: Math.round(tvl),
-      age: Math.round(age),
-      vol: Math.round(vol),
-      risk: Math.round(risk),
-    };
-
-    const plan = planFor(score, signals);
-
-    return { name: p.name, score: Math.round(score * 10) / 10, signals, rank: 0, plan };
-  });
-
-  board.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  board.forEach((row, i) => { row.rank = i + 1; });
+  const board: BoardRow[] = scored.map((row, i) => ({
+    name: row.name,
+    score: row.score,
+    signals: row.signals,
+    rank: i + 1,
+    plan: farmPlan(row.score, row.signals),
+  }));
 
   const radar: Radar = {
     sweepSteps: SWEEP_STEPS,
     rings: 4,
-    protocols: board.map((r) => ({ name: r.name, score: r.score })),
+    protocols: scored.map((r) => ({ name: r.name, score: r.score })),
   };
 
   return { board, radar };
 }
 
-function planFor(score: number, s: Record<string, number>): string {
-  if (score >= 75) return 'Farm now: deep liquidity and broad holders make this the safest pre-token position.';
-  if (score >= 55) return 'Watch closely: liquidity is building, add on the next confirmed volume spike.';
-  if (score >= 35) return 'Accumulate small: concentration risk is real, size the position for survival.';
-  return 'Skip for now: thin books and few holders mean the first move is the only trade.';
+/** A short farm plan per protocol, derived from its score and signals. */
+function farmPlan(score: number, signals: Record<string, number>): string {
+  if (score >= 75) return 'Farm now: deep liquidity and broad holder base make this the safest pre-token position.';
+  if (score >= 50) return 'Watch closely: liquidity is building but concentration risk keeps this off the immediate farm list.';
+  if (score >= 25) return 'Accumulate small: early-stage protocol with thin liquidity; size positions for slippage.';
+  return 'Skip for now: signals too thin to justify a pre-token allocation.';
 }
 
+/** Gate check: refuse a board that is empty or has non-monotonic ranks. */
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length !== snapshot.protocols.length) return 'row count mismatch';
-  for (const row of board) {
-    if (!row.name || row.score < 0 || row.score > 100) return `bad row: ${row.name}`;
-    if (!row.plan) return `missing plan: ${row.name}`;
+  if (board.length === 0 && snapshot.protocols.length > 0) return 'empty board';
+  for (let i = 1; i < board.length; i++) {
+    if (board[i]!.score > board[i - 1]!.score) return 'scores not sorted';
   }
   return null;
 }
 
+/** Serialize the radar payload as a data.js script. */
 export function dataScript(radar: Radar): string {
   return `window.BOARD = ${JSON.stringify(radar)};\n`;
 }

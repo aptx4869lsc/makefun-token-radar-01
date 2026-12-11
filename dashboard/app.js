@@ -6,16 +6,11 @@
   var planList = document.getElementById('plan-list');
   var model = document.getElementById('model');
   if (!board) return;
-  summary.textContent = board.summary.count + ' protocols · top score ' + board.summary.topScore + ' · median ' + board.summary.medianScore;
-  board.rankings.forEach(function (row) {
+  summary.textContent = board.protocols.length + ' protocols · model: ' + (board.model || 'six-signal blend');
+  board.protocols.forEach(function (row, i) {
     var li = document.createElement('li');
-    li.textContent = row.rank + '. ' + row.name + ' — ' + row.score;
+    li.textContent = (i + 1) + '. ' + row.name + ' — ' + row.score;
     list.appendChild(li);
   });
-  board.plans.forEach(function (plan) {
-    var li = document.createElement('li');
-    li.textContent = plan;
-    planList.appendChild(li);
-  });
-  model.textContent = 'Model: ' + board.model;
+  model.textContent = 'Radar sweep: ' + board.sweepSteps + ' steps, ' + board.rings + ' rings.';
 })();

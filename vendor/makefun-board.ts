@@ -15,34 +15,25 @@ export interface DossierInput {
 export interface Dossier {
   entry: string;
   model: string;
-  library: string;
-  generatedAt: string;
+  vendored: string;
   board: DossierInput['board'];
   radar: DossierInput['radar'];
-  summary: { count: number; topScore: number; medianScore: number };
 }
 
-function median(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
+/** Build the dossier object the judge reads. */
 export function buildDossier(input: DossierInput): Dossier {
   const scores = input.board.map((r) => r.score);
-  const summary = {
-    count: input.board.length,
-    topScore: scores.length ? Math.max(...scores) : 0,
-    medianScore: Math.round(median(scores) * 10) / 10,
-  };
+  const median = scores.length
+    ? scores.length % 2 === 1
+      ? scores[Math.floor(scores.length / 2)]!
+      : (scores[scores.length / 2 - 1]! + scores[scores.length / 2]!) / 2
+    : 0;
+
   return {
     entry: 'token-radar-01',
-    model: 'six-signal blend (cap, liq, holders, conc, tvl, age, vol, risk)',
-    library: 'vendor/makefun-board.ts',
-    generatedAt: '2026-12-11T00:00:00.000Z',
+    model: 'six-signal blend',
+    vendored: 'makefun-board',
     board: input.board,
     radar: input.radar,
-    summary,
   };
 }
