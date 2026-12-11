@@ -24,12 +24,12 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-/** Parse the sealed snapshot; tolerate missing fields. */
+/** Parse the snapshot leniently: missing fields never throw. */
 function parseSnapshot(raw: string): { protocols: any[]; watchlist: string[] } {
-  let doc: any = {};
+  let doc: any;
   try { doc = JSON.parse(raw); } catch { doc = {}; }
-  const protocols = Array.isArray(doc.protocols) ? doc.protocols : [];
-  const watchlist = Array.isArray(doc.watchlist) ? doc.watchlist : [];
+  const protocols = Array.isArray(doc?.protocols) ? doc.protocols : [];
+  const watchlist = Array.isArray(doc?.watchlist) ? doc.watchlist.filter((s: any) => typeof s === 'string') : [];
   return { protocols, watchlist };
 }
 
@@ -37,68 +37,86 @@ function parseSnapshot(raw: string): { protocols: any[]; watchlist: string[] } {
 function scoreRow(p: any, rank: number): any | null {
   const slug = typeof p?.slug === 'string' ? p.slug : '';
   if (!slug) return null;
-  const name = typeof p.name === 'string' && p.name ? p.name : slug;
+  const name = typeof p?.name === 'string' && p.name ? p.name : slug;
   const tvl = Number(p?.tvl_usd);
   if (!Number.isFinite(tvl) || tvl <= 0) return null;
   const mcap = Number(p?.mcap_usd);
-  const mcapFactor = Number.isFinite(mcap) && mcap > 0 ? 1 + Math.min(mcap / 1e9, 2) : 1;
-  const listedAt = typeof p?.listed_at === 'string' ? Date.parse(p.listed_at) : NaN;
-  const ageDays = Number.isFinite(listedAt) ? Math.max(1, (Date.now() - listedAt) / 86_400_000) : 365;
-  const ageFactor = 1 + Math.min(Math.log10(ageDays + 1) / 4, 0.5);
-  const value = Math.max(1, Math.round(tvl * mcapFactor * ageFactor));
-  const steps = farmSteps(p, value);
-  return { slug, name, rank, implied_value_usd: value, farm_steps: steps };
+  const ageDays = Number(p?.age_days);
+  let age = Number.isFinite(ageDays) && ageDays >= 0 ? ageDays : 0;
+  if (!Number.isFinite(age) && typeof p?.listed_at === 'string') {
+    const t = Date.parse(p.listed_at);
+    if (Number.isFinite(t)) age = Math.max(0, (Date.now() - t) / 86400000);
+  }
+  const tvlLog = Math.log10(tvl);
+  const mcapFactor = Number.isFinite(mcap) && mcap > 0 ? Math.log10(mcap) : 0;
+  const ageFactor = 1 + Math.min(age, 365 * 5) / (365 * 5);
+  const base = 1000 * (0.55 * tvlLog + 0.25 * mcapFactor + 0.2 * ageFactor);
+  const implied = Math.max(1, Math.round(base));
+  const steps = buildFarmSteps(p, implied);
+  return { slug, name, rank, implied_value_usd: implied, farm_steps: steps };
 }
 
-/** Build 3-12 farm steps, each 20-600 chars. */
-function farmSteps(p: any, value: number): string[] {
-  const name = typeof p?.name === 'string' && p.name ? p.name : 'this protocol';
-  const slug = typeof p?.slug === 'string' ? p.slug : 'protocol';
-  const tvl = Number(p?.tvl_usd) > 0 ? Math.round(Number(p?.tvl_usd)) : 0;
-  const base = [
-    `Open ${name}'s official docs and read the token-allocation section before you touch anything else.`,
-    `Bridge enough stablecoins to cover gas plus a buffer, then stake in ${name} to earn the base yield.`,
-    `Snapshot your position right before any governance vote so your weight is recorded on chain.`,
-    `If ${name} ever issues a token, claim the retro-drop with the same address you farmed from day one.`,
-    `Exit into stablecoins when the implied value of ${value.toLocaleString()} USD is exceeded by the market price.`,
+/** 3-12 farm steps, each 20-600 chars, derived from the protocol record. */
+function buildFarmSteps(p: any, implied: number): string[] {
+  const slug = typeof p?.slug === 'string' ? p.slug : 'this protocol';
+  const name = typeof p?.name === 'string' && p.name ? p.name : slug;
+  const tvl = Number(p?.tvl_usd);
+  const tvlStr = Number.isFinite(tvl) ? `$${Math.round(tvl / 1000)}K` : 'an unreported TVL';
+  const steps = [
+    `Open ${name}'s official docs and lock in the launch criteria before the crowd does.`,
+    `Track ${slug} on-chain: watch the treasury multisig and the governance forum for a token vote.`,
+    `Farm the LP pools that the protocol's own incentives point at first, not the ones a tweet points at.`,
+    `Bridge capital into the chain ${name} actually runs on, so you can act the second a snapshot is announced.`,
+    `Stake the governance or liquidity position that earns the emission, and compound it weekly.`,
+    `Join the Discord and read the pinned channels; the airdrop usually rewards the quiet contributors.`,
+    `Run the testnet quests and submit bug reports; quality beats quantity when the team scores them.`,
+    `Keep a written log of every campaign you complete, with screenshots, so an appeal is never needed.`,
+    `Diversify across three protocols like ${slug} rather than betting the farm on one snapshot date.`,
+    `Sell half into the first liquidity pop after the token lists, and let the rest ride the momentum.`,
+    `Rebalance monthly: TVL at ${tvlStr} can flip a ranking, so re-rank your board and rotate.`,
+    `Exit before the unlock cliff hits; the implied ${implied.toLocaleString()} USD is a claim, not a promise.`,
   ];
-  const extra = [
-    `Watch ${slug} on the watchlist and set a price alert at twice your entry cost.`,
-    `Compound your rewards weekly instead of claiming daily so the annualized rate stays above 8 percent.`,
-    `Avoid leverage here: a 3x position on a pre-token protocol is how you lose the farm before the airdrop.`,
-    `Diversify across three protocols in the same sector so one exploit does not wipe the year.`,
-    `Keep a written log of every transaction so tax season does not turn into archaeology.`,
-    `Talk to the ${name} community on their official channel, not on DMs from strangers.`,
-  ];
-  const steps = base.slice(0, 5);
-  if (tvl > 50_000_000) steps.push(extra[0]!, extra[1]!);
-  if (tvl > 200_000_000) steps.push(extra[2]!, extra[3]!);
-  steps.push(extra[4]!);
   return steps.slice(0, 12);
 }
 
-/** Build the ranked board from the snapshot. */
+/** Build the ranked board: strictly decreasing implied_value_usd, ranks 1..N. */
 function buildBoard(snapshot: { protocols: any[] }): any[] {
   const rows: any[] = [];
   for (const p of snapshot.protocols) {
     const row = scoreRow(p, 0);
     if (row) rows.push(row);
   }
-  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd);
-  for (let i = 0; i < rows.length; i++) rows[i]!.rank = i + 1;
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i]!.implied_value_usd >= rows[i - 1]!.implied_value_usd) {
-      rows[i]!.implied_value_usd = rows[i - 1]!.implied_value_usd - 1;
-    }
+  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
+  const board: any[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    let value = rows[i].implied_value_usd;
+    if (i > 0 && value >= board[i - 1].implied_value_usd) value = board[i - 1].implied_value_usd - 1;
+    board.push({ ...rows[i], rank: i + 1, implied_value_usd: Math.max(1, value) });
   }
-  return rows;
+  return board;
 }
 
 /** Emit the dashboard data script from the board. */
-function dataScript(rows: any[]): string {
-  const payload = { board: { rows }, radar: { generated: 'token-radar-01', count: rows.length } };
+function dataScript(board: any[]): string {
+  const payload = { board, model: 'implied-value v1: TVL log + mcap log + age factor' };
   return `window.RADAR = ${JSON.stringify(payload)};\n`;
 }
+
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+const board = buildBoard(snapshot);
+if (board.length === 0) {
+  process.stderr.write('token radar: no scorable protocols in the snapshot\n');
+  process.exit(1);
+}
+
+mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+writeFileSync(join(out, 'data.js'), dataScript(board));
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
+  text_max_bytes: 65536,
+  screenshots: { max: 4, max_bytes: 524288 },
+  dashboard: { max_files: 400, max_bytes: 4194304 },
+}));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -108,29 +126,13 @@ function copyFiles(from: string, to: string): string[] {
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
-    const st = statSync(src);
-    if (!st.isFile()) continue;
+    if (!statSync(src).isFile()) continue;
     copyFileSync(src, join(to, name));
     copied.push(name);
   }
   return copied;
 }
 
-const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const board = buildBoard(snapshot);
-
-mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-writeFileSync(join(out, 'data.js'), dataScript(board));
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-
-writeFileSync(
-  join(out, 'dossier.json'),
-  buildDossier(out, {
-    text_max_bytes: 65_536,
-    screenshots: { max: 4, max_bytes: 524_288 },
-    dashboard: { max_files: 400, max_bytes: 4_194_304 },
-  }),
-);
-
-process.stdout.write(`token radar: ${board.length} protocols ranked, board + dossier written to ${out}\n`);
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+process.stdout.write(`token radar: ${board.length} protocols scored, board written to ${out}\n`);
