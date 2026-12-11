@@ -17,8 +17,8 @@ function pickArg(name: string, fallback: string): string {
   return fallback;
 }
 
-const inputArg = pickArg('--input', '/input');
-const inputFile = inputArg.trim().toLowerCase().endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
+const inputBase = pickArg('--input', '') || (process.env.MAKEFUN_INPUT_DIR || '') || '/input';
+const inputFile = inputBase.trim().toLowerCase().endsWith('.json') ? inputBase : join(inputBase, 'snapshot.json');
 const out = pickArg('--output', (process.env.MAKEFUN_OUTPUT_DIR || '/output'));
 
 type Proto = {
