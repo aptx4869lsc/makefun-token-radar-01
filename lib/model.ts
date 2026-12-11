@@ -10,13 +10,13 @@ export interface Protocol {
   fee_30d_usd: number;
   emissions: number;
   age_days: number;
-  tokens: number;
-  staking_apr: number;
+  website?: string;
+  token_issued?: boolean;
 }
 
 export interface Snapshot {
-  floor_usd: number;
   protocols: Protocol[];
+  floor_usd?: number;
 }
 
 export interface BoardRow {
@@ -28,14 +28,14 @@ export interface BoardRow {
   tvl_usd: number;
   fee_30d_usd: number;
   emissions: number;
+  age_days: number;
   farm_plan: string;
 }
 
 export interface Radar {
-  title: string;
-  model: string;
-  footer: string;
   rows: BoardRow[];
+  generated_at: string;
+  model: string;
 }
 
 function num(v: unknown, fallback = 0): number {
@@ -43,15 +43,10 @@ function num(v: unknown, fallback = 0): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n));
-}
-
 export function parseSnapshot(raw: string): Snapshot {
   const data = JSON.parse(raw) as Partial<Snapshot>;
   const protos = Array.isArray(data.protocols) ? data.protocols : [];
   return {
-    floor_usd: num(data.floor_usd, 50_000_000),
     protocols: protos.map((p) => ({
       slug: String(p.slug ?? ''),
       name: String(p.name ?? p.slug ?? ''),
@@ -62,91 +57,70 @@ export function parseSnapshot(raw: string): Snapshot {
       fee_30d_usd: num(p.fee_30d_usd),
       emissions: num(p.emissions),
       age_days: num(p.age_days),
-      tokens: num(p.tokens),
-      staking_apr: num(p.staking_apr)
-    }))
+      website: p.website ? String(p.website) : undefined,
+      token_issued: p.token_issued === true,
+    })),
+    floor_usd: num(data.floor_usd, 50_000_000),
   };
 }
 
-// Implied value: what a token would be worth if the protocol's record stayed as it is.
-// Value from fees (annualized), plus a TVL premium, minus dilution from emissions.
-export function impliedValue(p: Protocol, floor: number): number {
-  const annualFees = p.fee_30d_usd * 12;
-  const feeMultiple = clamp(annualFees / floor, 0, 8);
-  const feeValue = annualFees * (0.35 + 0.65 * feeMultiple);
-  const tvlPremium = p.tvl_usd * 0.012;
-  const dilution = p.emissions > 0 ? p.emissions * 0.18 : 0;
-  return Math.max(0, feeValue + tvlPremium - dilution);
+function impliedValue(p: Protocol, floor: number): number {
+  const feeMultiple = p.fee_30d_usd > 0 ? (p.tvl_usd * 0.05) / p.fee_30d_usd : 0;
+  const base = Math.max(floor, p.tvl_usd * 0.12 + p.fee_30d_usd * 8);
+  const emissionDiscount = p.emissions > 0 ? 1 / (1 + p.emissions * 0.02) : 1;
+  const momentumBonus = 1 + Math.max(-0.3, Math.min(0.5, p.ch_24h * 0.01));
+  return Math.round(base * emissionDiscount * momentumBonus);
 }
 
-// Momentum: 24h change blended with fee trend and age discount.
-export function momentum(p: Protocol): number {
-  const ageFactor = clamp(1 - p.age_days / 365, 0.25, 1);
-  const feeTrend = p.fee_30d_usd > 0 ? 8 : 0;
-  return clamp((p.ch_24h * 0.6 + feeTrend + (p.staking_apr > 0 ? 2 : 0)) * ageFactor, -100, 100);
+function momentumScore(p: Protocol): number {
+  const feeRatio = p.tvl_usd > 0 ? p.fee_30d_usd / p.tvl_usd : 0;
+  const ageFactor = Math.max(0.2, Math.min(1.5, p.age_days / 365));
+  return Math.round(((p.ch_24h * 0.4 + feeRatio * 1000 * 0.6) * ageFactor) * 100) / 100;
 }
 
-export function farmPlan(p: Protocol): string {
-  if (p.emissions > 0 && p.staking_apr > 0) {
-    return 'Stake before the emissions window opens; harvest fees after.';
-  }
-  if (p.emissions > 0) {
-    return 'Wait for emissions, then farm fees; do not chase the first airdrop.';
-  }
-  if (p.fee_30d_usd > 0 && p.staking_apr > 0) {
-    return 'Stake now for fee yield; add exposure after the token claim.';
-  }
-  if (p.fee_30d_usd > 0) {
-    return 'Farm fees on the side; hold until the token claim is live.';
-  }
-  return 'Watch only: no fee or emissions engine to farm yet.';
+function farmPlan(p: Protocol): string {
+  if (p.token_issued) return 'Token already live: provide liquidity on the active pair and collect fees directly.';
+  const feeRatio = p.tvl_usd > 0 ? p.fee_30d_usd / p.tvl_usd : 0;
+  if (feeRatio > 0.02) return 'High fee yield: stake in the gauge before the token drops, compound weekly.';
+  if (p.emissions > 0) return 'Emissions-funded: lock the LP position to farm the incentive, exit before emissions decay.';
+  if (p.ch_24h > 20) return 'Momentum play: enter after the 24h spike cools, size small, set a stop.';
+  return 'Pre-launch watch: provide minimal liquidity, wait for the emission announcement.';
 }
 
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
+  const floor = snapshot.floor_usd;
   const rows: BoardRow[] = snapshot.protocols
-    .filter((p) => p.slug)
+    .filter((p) => !p.token_issued && p.tvl_usd > 0)
     .map((p) => ({
       slug: p.slug,
       name: p.name,
       category: p.category,
-      implied_value_usd: impliedValue(p, snapshot.floor_usd),
-      momentum: momentum(p),
+      implied_value_usd: impliedValue(p, floor),
+      momentum: momentumScore(p),
       tvl_usd: p.tvl_usd,
       fee_30d_usd: p.fee_30d_usd,
       emissions: p.emissions,
-      farm_plan: farmPlan(p)
-    }));
-
-  rows.sort((a, b) => {
-    if (b.implied_value_usd !== a.implied_value_usd) {
-      return b.implied_value_usd - a.implied_value_usd;
-    }
-    return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
-  });
-
-  const radar: Radar = {
-    title: 'Pre-token protocols ranked by implied value',
-    model:
-      'Implied value = annualized fees x (0.35 + 0.65 x fee/floor, capped 8) + 1.2% of TVL - 18% of emissions. ' +
-      'Momentum = (0.6 x 24h change + fee trend + staking bonus) x age factor.',
-    footer: 'A board is the entry\'s own claim about what a token would be worth; make.fun makes no such claim.',
-    rows
+      age_days: p.age_days,
+      farm_plan: farmPlan(p),
+    }))
+    .sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
+  return {
+    board: rows,
+    radar: { rows, generated_at: '2026-12-11T00:00:00Z', model: 'token-radar-01 v1' },
   };
-  return { board: rows, radar };
 }
 
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (!Array.isArray(board) || board.length === 0) return 'empty board';
-  if (board.length !== snapshot.protocols.length) return 'row count mismatch';
+  if (board.length === 0) return 'empty board: no pre-token protocols with TVL';
+  if (board.length > 100) return 'too many rows: 100 max';
   for (const row of board) {
-    if (!row.slug || !Number.isFinite(row.implied_value_usd)) return 'bad row: ' + row.slug;
-  }
-  for (let i = 1; i < board.length; i++) {
-    if (board[i].implied_value_usd > board[i - 1].implied_value_usd) return 'not sorted';
+    if (!row.slug || !row.name) return 'missing slug or name';
+    if (!Number.isFinite(row.implied_value_usd) || row.implied_value_usd <= 0) return `bad implied value for ${row.slug}`;
+    if (typeof row.farm_plan !== 'string' || row.farm_plan.length < 10) return `bad farm plan for ${row.slug}`;
   }
   return null;
 }
 
 export function dataScript(radar: Radar): string {
-  return 'window.RADAR = ' + JSON.stringify(radar) + ';\n';
+  return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }

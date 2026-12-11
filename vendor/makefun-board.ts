@@ -10,36 +10,68 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  schema: string;
-  dashboard: { files: string[]; bytes: number };
+  version: string;
   screenshots: { name: string; bytes: number }[];
-  text: { bytes: number; sha256: string };
+  text: string;
 }
 
-import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-function walk(dir: string, out: { name: string; bytes: number }[]): { name: string; bytes: number }[] {
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (!statSync(p).isFile()) continue;
-    out.push({ name, bytes: statSync(p).size });
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+
+function readTextSafe(path: string, cap: number): string {
+  try {
+    const buf = readFileSync(path);
+    return buf.subarray(0, cap).toString('utf8');
+  } catch {
+    return '';
   }
-  return out;
 }
 
 export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const files = walk(dir, []);
-  const totalBytes = files.reduce((s, f) => s + f.bytes, 0);
-  const text = readFileSync(join(dir, 'index.html'), 'utf8');
-  const textBytes = Buffer.byteLength(text, 'utf8');
-  const sha = createHash('sha256').update(text).digest('hex');
+  const shots: { name: string; bytes: number }[] = [];
+  const dashboardDir = join(dir, 'dashboard');
+  try {
+    for (const name of readdirSync(dashboardDir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(dashboardDir, name);
+      if (!statSync(p).isFile()) continue;
+      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+      if (IMAGE_EXT.has(ext) && IMAGE_NAME.test(name)) {
+        shots.push({ name, bytes: statSync(p).size });
+      }
+    }
+  } catch {
+    // no dashboard dir
+  }
+  const screenshotsDir = join(dir, 'screenshots');
+  try {
+    for (const name of readdirSync(screenshotsDir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(screenshotsDir, name);
+      if (!statSync(p).isFile()) continue;
+      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+      if (IMAGE_EXT.has(ext) && IMAGE_NAME.test(name)) {
+        shots.push({ name, bytes: statSync(p).size });
+      }
+    }
+  } catch {
+    // no screenshots dir
+  }
+  const textParts: string[] = [];
+  for (const name of ['index.html', 'app.css', 'app.js']) {
+    const p = join(dashboardDir, name);
+    try {
+      textParts.push(readTextSafe(p, caps.text_max_bytes));
+    } catch {
+      // missing file
+    }
+  }
   return {
-    schema: 'makefun/dossier/v1',
-    dashboard: { files: files.map((f) => f.name), bytes: totalBytes },
-    screenshots: [],
-    text: { bytes: textBytes, sha256: sha }
+    version: 'makefun/dossier/v1',
+    screenshots: shots,
+    text: textParts.join('\n---\n'),
   };
 }
