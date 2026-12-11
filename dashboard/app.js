@@ -1,103 +1,166 @@
+// Token Radar's plain dashboard. It reads window.RADAR (written beside dashboard/ by main.ts) and
+// renders the ranked board, a filterable table, a per-protocol detail drawer with the model's own
+// inputs and the protocol's farm plan. No network: every byte it shows is in data.js.
 (function () {
   'use strict';
+
   var DATA = window.RADAR;
+  if (!DATA) return;
   var app = document.getElementById('board');
-  if (!DATA || !app) return;
+  var state = { q: '', category: 'all', sort: 'implied', dir: -1, selected: null };
 
-  var state = { q: '', category: 'all', sort: 'score', dir: -1 };
-  var SORTS = {
-    score: 'implied_value_usd',
-    momentum: 'momentum',
-    tvl: 'tvl_usd',
-    fees: 'fee_30d_usd'
-  };
+  var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var num = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
-  function money(n) {
-    if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
-    if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M';
-    if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K';
-    return '$' + n.toFixed(0);
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (k === 'class') node.className = attrs[k];
+        else if (k === 'text') node.textContent = attrs[k];
+        else node.setAttribute(k, attrs[k]);
+      });
+    }
+    (children || []).forEach(function (c) { node.appendChild(c); });
+    return node;
   }
 
-  function rows() {
-    var out = DATA.rows.filter(function (r) {
+  function header() {
+    var h = el('header', null, [
+      el('h1', { text: 'Token Radar' }),
+      el('span', { class: 'sub', text: DATA.count + ' pre-token protocols ranked by implied value' }),
+    ]);
+    return h;
+  }
+
+  function modelCard() {
+    var m = DATA.model || {};
+    var card = el('div', { class: 'model' }, [
+      el('strong', { text: m.name || 'record-value' }),
+      el('div', { text: m.formula || '' }),
+    ]);
+    if (m.claim) card.appendChild(el('div', { class: 'sub', text: m.claim }));
+    return card;
+  }
+
+  function filters() {
+    var wrap = el('div', { class: 'filters' });
+    var search = el('input', { type: 'search', placeholder: 'Search name or id', value: state.q });
+    search.addEventListener('input', function () { state.q = search.value; render(); });
+    var cats = el('select');
+    cats.appendChild(el('option', { value: 'all', text: 'All categories' }));
+    var seen = {};
+    DATA.rows.forEach(function (r) { seen[r.category] = 1; });
+    Object.keys(seen).sort().forEach(function (c) {
+      cats.appendChild(el('option', { value: c, text: c }));
+    });
+    cats.value = state.category;
+    cats.addEventListener('change', function () { state.category = cats.value; render(); });
+    wrap.appendChild(search);
+    wrap.appendChild(cats);
+    return wrap;
+  }
+
+  function visibleRows() {
+    var rows = DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && (r.name + r.slug).toLowerCase().indexOf(state.q) < 0) return false;
+      if (state.q) {
+        var q = state.q.toLowerCase();
+        if (r.name.toLowerCase().indexOf(q) < 0 && r.id.toLowerCase().indexOf(q) < 0) return false;
+      }
       return true;
     });
-    var key = SORTS[state.sort];
-    out.sort(function (a, b) {
-      var d = (a[key] - b[key]) * state.dir;
-      if (d !== 0) return d;
-      return a.slug < b.slug ? -1 : 1;
+    var key = state.sort;
+    rows.sort(function (a, b) {
+      var av = a[key], bv = b[key];
+      if (typeof av === 'string') return state.dir * (av < bv ? -1 : av > bv ? 1 : 0);
+      return state.dir * (av - bv);
     });
-    return out;
+    return rows;
+  }
+
+  function cell(value, cls) {
+    var td = el('td', null, [el('span', { class: cls || '', text: value == null ? '—' : String(value) })]);
+    return td;
+  }
+
+  function table() {
+    var rows = visibleRows();
+    var head = el('thead', null, [
+      el('tr', null, [
+        el('th', { text: '#', 'data-sort': 'rank' }),
+        el('th', { text: 'Protocol', 'data-sort': 'name' }),
+        el('th', { text: 'Category', 'data-sort': 'category' }),
+        el('th', { text: 'Implied value', 'data-sort': 'implied_value_usd' }),
+        el('th', { text: 'TVL', 'data-sort': 'tvl_usd' }),
+        el('th', { text: 'Fees 24h', 'data-sort': 'fees24h_usd' }),
+        el('th', { text: 'Momentum', 'data-sort': 'momentum_pct' }),
+      ]),
+    ]);
+    var body = el('tbody');
+    rows.forEach(function (r, i) {
+      var tr = el('tr', null, [
+        cell(i + 1),
+        cell(r.name),
+        cell(r.category),
+        cell(usd.format(r.implied_value_usd), 'pos'),
+        cell(usd.format(r.tvl_usd)),
+        cell(usd.format(r.fees24h_usd)),
+        cell((r.momentum_pct > 0 ? '+' : '') + num.format(r.momentum_pct) + '%', r.momentum_pct >= 0 ? 'pos' : 'neg'),
+      ]);
+      tr.addEventListener('click', function () { openDetail(r); });
+      body.appendChild(tr);
+    });
+    var t = el('table', null, [head, body]);
+    t.addEventListener('click', function (e) {
+      if (e.target.tagName === 'TH') {
+        var key = e.target.getAttribute('data-sort');
+        if (key) {
+          state.sort = key === 'rank' ? 'implied_value_usd' : key;
+          state.dir = state.sort === state.sort && state.dir === -1 ? 1 : -1;
+          render();
+        }
+      }
+    });
+    return t;
+  }
+
+  function openDetail(r) {
+    state.selected = r;
+    var panel = el('div', { class: 'panel' }, [
+      el('button', { class: 'close', text: '×' }),
+      el('h2', { text: r.name }),
+      el('dl', null, [
+        el('dt', { text: 'ID' }), el('dd', { text: r.id }),
+        el('dt', { text: 'Implied value' }), el('dd', { text: usd.format(r.implied_value_usd) }),
+        el('dt', { text: 'TVL' }), el('dd', { text: usd.format(r.tvl_usd) }),
+        el('dt', { text: 'FDV' }), el('dd', { text: usd.format(r.fdv_usd) }),
+        el('dt', { text: 'Fees 24h' }), el('dd', { text: usd.format(r.fees24h_usd) }),
+        el('dt', { text: 'Holders' }), el('dd', { text: num.format(r.holders) }),
+        el('dt', { text: 'Transfers 24h' }), el('dd', { text: num.format(r.transfers24h) }),
+        el('dt', { text: 'Age (days)' }), el('dd', { text: num.format(r.age_days) }),
+        el('dt', { text: 'Momentum' }), el('dd', { text: (r.momentum_pct > 0 ? '+' : '') + num.format(r.momentum_pct) + '%' }),
+      ]),
+      el('div', { class: 'plan', text: r.farm_plan }),
+    ]);
+    var detail = el('div', { class: 'detail open' }, [panel]);
+    detail.addEventListener('click', function (e) {
+      if (e.target === detail || e.target.className === 'close') {
+        detail.remove();
+        state.selected = null;
+      }
+    });
+    document.body.appendChild(detail);
   }
 
   function render() {
-    var cats = ['all'];
-    DATA.rows.forEach(function (r) { if (cats.indexOf(r.category) < 0) cats.push(r.category); });
     app.innerHTML = '';
-    var h = document.createElement('h1');
-    h.textContent = 'Token Launch Radar';
-    app.appendChild(h);
-    var m = document.createElement('p');
-    m.className = 'model';
-    m.textContent = DATA.model + ' · floor ' + money(DATA.floor_usd);
-    app.appendChild(m);
-
-    var f = document.createElement('div');
-    f.className = 'filters';
-    var q = document.createElement('input');
-    q.placeholder = 'Search protocol…';
-    q.value = state.q;
-    q.oninput = function () { state.q = q.value; render(); };
-    var sel = document.createElement('select');
-    cats.forEach(function (c) {
-      var o = document.createElement('option');
-      o.value = c; o.textContent = c === 'all' ? 'All categories' : c;
-      sel.appendChild(o);
-    });
-    sel.value = state.category;
-    sel.onchange = function () { state.category = sel.value; render(); };
-    var ssel = document.createElement('select');
-    Object.keys(SORTS).forEach(function (k) {
-      var o = document.createElement('option');
-      o.value = k; o.textContent = k;
-      ssel.appendChild(o);
-    });
-    ssel.value = state.sort;
-    ssel.onchange = function () { state.sort = ssel.value; render(); };
-    f.appendChild(q); f.appendChild(sel); f.appendChild(ssel);
-    app.appendChild(f);
-
-    var list = rows();
-    if (!list.length) {
-      var p = document.createElement('p');
-      p.textContent = 'No protocols match.';
-      app.appendChild(p);
-      return;
-    }
-    var t = document.createElement('table');
-    var thead = document.createElement('thead');
-    var hr = document.createElement('tr');
-    ['#', 'Protocol', 'Category', 'Implied', 'Momentum', 'Farm plan'].forEach(function (x) {
-      var th = document.createElement('th'); th.textContent = x; hr.appendChild(th);
-    });
-    thead.appendChild(hr); t.appendChild(thead);
-    var tb = document.createElement('tbody');
-    list.forEach(function (r, i) {
-      var tr = document.createElement('tr');
-      [[i + 1, 'num'], [r.name, ''], [r.category, ''], [money(r.implied_value_usd), 'num'], [r.momentum.toFixed(1) + '%', 'num ' + (r.momentum < 0 ? 'neg' : '')], [r.farm_plan, 'plan']].forEach(function (cell) {
-        var td = document.createElement('td');
-        td.className = cell[1];
-        td.textContent = cell[0];
-        tr.appendChild(td);
-      });
-      tb.appendChild(tr);
-    });
-    t.appendChild(tb);
-    app.appendChild(t);
+    app.setAttribute('aria-busy', 'false');
+    app.appendChild(header());
+    app.appendChild(modelCard());
+    app.appendChild(filters());
+    app.appendChild(table());
+    app.appendChild(el('footer', { text: 'Implied value is this entry\'s own claim about what the record is worth, not make.fun\'s.' }));
   }
 
   render();
