@@ -14,50 +14,62 @@
     <span class="mark" aria-hidden="true">◎</span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
+      <p class="tag">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="search">
-      <span class="sr-only">Filter protocols</span>
-      <input id="q" type="search" placeholder="Filter by name or slug" autocomplete="off">
-    </label>
-    <label class="select">
-      <span class="sr-only">Filter by category</span>
-      <select id="cat"><option value="">All categories</option></select>
-    </label>
-    <label class="select">
-      <span class="sr-only">Sort order</span>
-      <select id="sort">
-        <option value="value">Highest implied value</option>
-        <option value="tvl">Largest TVL</option>
-        <option value="age">Youngest first</option>
-        <option value="name">Name A–Z</option>
+    <label class="field">
+      <span>Category</span>
+      <select id="filter-category">
+        <option value="all">All categories</option>
       </select>
     </label>
-    <button id="watch" class="ghost" type="button" aria-pressed="false">Watchlist only</button>
+    <label class="field">
+      <span>Watchlist only</span>
+      <input id="filter-watch" type="checkbox">
+    </label>
+    <label class="field">
+      <span>Min implied value</span>
+      <input id="filter-min" type="number" min="0" step="1000" value="0">
+    </label>
+    <button id="reset" type="button">Reset</button>
   </div>
 </header>
 
-<main id="board" class="layout">
-  <section class="board" aria-label="Ranked protocols">
-    <div class="board-head">
-      <h2>Ranked board</h2>
-      <p id="count" class="count">— protocols</p>
-    </div>
-    <ol id="rows" class="rows"></ol>
-    <p id="empty" class="empty" hidden>No protocol matches that filter.</p>
-  </section>
+<section class="stats" id="stats" aria-label="Board summary"></section>
 
-  <aside id="drawer" class="drawer" hidden aria-live="polite">
-    <button id="drawer-close" class="drawer-close" type="button" aria-label="Close details">×</button>
-    <div id="drawer-body"></div>
-  </aside>
+<main id="board" class="board">
+  <table class="rank">
+    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="rank-col">#</th>
+        <th scope="col">Protocol</th>
+        <th scope="col">Category</th>
+        <th scope="col" class="num">Implied value</th>
+        <th scope="col" class="num">TVL</th>
+        <th scope="col">Watchlist</th>
+        <th scope="col">Farm plan</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
 </main>
 
+<aside id="drawer" class="drawer" hidden aria-live="polite">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Protocol</h2>
+    <button id="drawer-close" type="button" aria-label="Close details">×</button>
+  </div>
+  <dl class="facts" id="drawer-facts"></dl>
+  <h3>Farm plan</h3>
+  <ol class="steps" id="drawer-steps"></ol>
+  <p class="disclaimer">Implied value is this board's own claim from the sealed snapshot; it is not a prediction of issuance.</p>
+</aside>
+
 <footer class="foot">
-  <p>Implied value is this board's own claim from each protocol's record — it is not a prediction of whether or when a token is issued.</p>
-  <p id="model-note">Model: TVL, age and category scored from the sealed snapshot; farm plans are derived per protocol.</p>
+  <p>Static dashboard — reads <code>data.js</code>, no network, no tracking. Model and farm plan are computed offline from the snapshot.</p>
 </footer>
 
 <script src="data.js"></script>
