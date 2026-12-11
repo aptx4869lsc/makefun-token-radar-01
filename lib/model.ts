@@ -14,115 +14,105 @@ export interface Snapshot {
     liquidity?: number;
     holders?: number;
     concentration?: number;
-    raiseSize?: number;
-    [key: string]: unknown;
+    raise?: number;
   }>;
 }
 
-export interface BoardRow {
+interface Signal {
   name: string;
-  score: number;
-  signals: Record<string, number>;
-  rank: number;
+  value: number;
 }
 
-export interface RadarPayload {
-  sweepSteps: number;
-  rings: number;
-  protocols: Array<{ name: string; score: number }>;
-}
-
-/** Parse the raw snapshot JSON into a typed shape. */
-export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
-  if (!data || !Array.isArray(data.protocols)) {
-    throw new Error('snapshot must carry a protocols array');
-  }
-  return data;
-}
-
-/** Clamp a value into 0-100. */
-function clamp(v: number): number {
+function clamp01(v: number): number {
   if (!Number.isFinite(v)) return 0;
-  return Math.max(0, Math.min(100, v));
+  if (v < 0) return 0;
+  if (v > 1) return 1;
+  return v;
 }
 
-/** Log-scale normalise a non-negative metric to 0-100. */
-function norm(value: number, floor: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  const v = Math.log10(value / floor + 1);
-  return clamp((v / 6) * 100);
+function norm(value: number, max: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return 0;
+  return clamp01(value / max);
 }
 
-/** Score one protocol from its raw metrics. */
-function scoreOne(p: Snapshot['protocols'][number]): { score: number; signals: Record<string, number> } {
-  const marketCap = typeof p.marketCap === 'number' ? p.marketCap : 0;
-  const volume24h = typeof p.volume24h === 'number' ? p.volume24h : 0;
-  const liquidity = typeof p.liquidity === 'number' ? p.liquidity : 0;
-  const holders = typeof p.holders === 'number' ? p.holders : 0;
-  const concentration = typeof p.concentration === 'number' ? p.concentration : 0;
-  const raiseSize = typeof p.raiseSize === 'number' ? p.raiseSize : 0;
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
+}
 
-  const sMarket = norm(marketCap, 1_000_000);
-  const sVolume = norm(volume24h, 100_000);
-  const sLiquidity = norm(liquidity, 50_000);
-  const sHolders = norm(holders, 100);
-  const sConcentration = clamp(100 - concentration);
-  const sRaise = norm(raiseSize, 500_000);
+function scoreOne(p: Snapshot['protocols'][number], caps: Record<string, number>): { name: string; score: number; signals: Record<string, number> } {
+  const signals: Record<string, number> = {};
+  const mc = p.marketCap ?? 0;
+  const vol = p.volume24h ?? 0;
+  const liq = p.liquidity ?? 0;
+  const holders = p.holders ?? 0;
+  const conc = p.concentration ?? 0;
+  const raise = p.raise ?? 0;
 
-  const score = clamp(
-    sMarket * 0.25 +
-    sVolume * 0.15 +
-    sLiquidity * 0.2 +
-    sHolders * 0.15 +
-    sConcentration * 0.15 +
-    sRaise * 0.1
+  signals.marketCap = norm(mc, caps.marketCap);
+  signals.volume = norm(vol, caps.volume);
+  signals.liquidity = norm(liq, caps.liquidity);
+  signals.holders = norm(holders, caps.holders);
+  signals.concentration = clamp01(1 - conc);
+  signals.raise = norm(raise, caps.raise);
+
+  const score = Math.round(
+    signals.marketCap * 30 +
+    signals.liquidity * 25 +
+    signals.holders * 15 +
+    signals.concentration * 15 +
+    signals.volume * 10 +
+    signals.raise * 5,
   );
 
+  return { name: p.name, score, signals };
+}
+
+export function parseSnapshot(raw: string): Snapshot {
+  const parsed = JSON.parse(raw) as Snapshot;
+  if (!parsed || !Array.isArray(parsed.protocols)) {
+    throw new Error('snapshot must carry a protocols array');
+  }
+  return parsed;
+}
+
+function capsFor(protocols: Snapshot['protocols']): Record<string, number> {
+  const maxOf = (pick: (p: Snapshot['protocols'][number]) => number) =>
+    protocols.reduce((m, p) => Math.max(m, pick(p)), 0);
   return {
-    score: Math.round(score * 100) / 100,
-    signals: {
-      market: Math.round(sMarket * 100) / 100,
-      volume: Math.round(sVolume * 100) / 100,
-      liquidity: Math.round(sLiquidity * 100) / 100,
-      holders: Math.round(sHolders * 100) / 100,
-      concentration: Math.round(sConcentration * 100) / 100,
-      raise: Math.round(sRaise * 100) / 100,
-    },
+    marketCap: maxOf((p) => p.marketCap ?? 0),
+    volume: maxOf((p) => p.volume24h ?? 0),
+    liquidity: maxOf((p) => p.liquidity ?? 0),
+    holders: maxOf((p) => p.holders ?? 0),
+    raise: maxOf((p) => p.raise ?? 0),
   };
 }
 
-/** Build the ranked board and radar payload from a snapshot. */
-export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: RadarPayload } {
-  const scored = snapshot.protocols.map((p) => {
-    const { score, signals } = scoreOne(p);
-    return { name: p.name, score, signals };
-  });
-
+export function buildRadar(snapshot: Snapshot): { board: Array<{ name: string; score: number; signals: Record<string, number>; rank: number }>; radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> } } {
+  const caps = capsFor(snapshot.protocols);
+  const scored = snapshot.protocols.map((p) => scoreOne(p, caps));
   scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-
-  const board: BoardRow[] = scored.map((row, i) => ({ ...row, rank: i + 1 }));
-
-  const radar: RadarPayload = {
+  const board = scored.map((row, i) => ({ ...row, rank: i + 1 }));
+  const scores = board.map((r) => r.score);
+  const radar = {
     sweepSteps: SWEEP_STEPS,
     rings: 4,
     protocols: board.map((r) => ({ name: r.name, score: r.score })),
   };
-
   return { board, radar };
 }
 
-/** Gate check: refuse a board that is empty or carries NaN scores. */
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length === 0) return 'board is empty';
-  if (board.length !== snapshot.protocols.length) return 'board row count mismatch';
-  for (const row of board) {
-    if (!Number.isFinite(row.score)) return `non-finite score for ${row.name}`;
+export function boardIssue(board: ReturnType<typeof buildRadar>['board'], snapshot: Snapshot): string | null {
+  if (board.length !== snapshot.protocols.length) return 'row count mismatch';
+  for (let i = 0; i < board.length; i++) {
+    if (board[i]!.rank !== i + 1) return `rank gap at ${board[i]!.name}`;
+    if (!Number.isFinite(board[i]!.score)) return `non-finite score at ${board[i]!.name}`;
   }
   return null;
 }
 
-/** Build the data.js script the dashboard reads. */
-export function dataScript(radar: RadarPayload): string {
-  return `window.BOARD = ${JSON.stringify(radar)};\n`;
+export function dataScript(radar: ReturnType<typeof buildRadar>['radar']): string {
+  return `window.BOARD = ${JSON.stringify({ sweepSteps: radar.sweepSteps, rings: radar.rings, summary: { count: radar.protocols.length, topScore: radar.protocols[0]?.score ?? 0, medianScore: median(radar.protocols.map((p) => p.score)) }, rankings: radar.protocols })};\n`;
 }

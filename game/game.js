@@ -12,16 +12,16 @@
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (var r = 1; r <= rings; r++) {
     ctx.beginPath();
-    ctx.arc(cx, cy, (canvas.width / 2) * (r / rings), 0, Math.PI * 2);
+    ctx.arc(cx, cy, (r / rings) * (Math.min(cx, cy) - 10), 0, Math.PI * 2);
     ctx.strokeStyle = '#2a3550';
     ctx.stroke();
   }
-  for (var i = 0; i < steps; i++) {
-    var angle = (i / steps) * Math.PI * 2;
+  for (var s = 0; s < steps; s++) {
+    var a = (s / steps) * Math.PI * 2;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(angle) * canvas.width / 2, cy + Math.sin(angle) * canvas.width / 2);
-    ctx.strokeStyle = 'rgba(80,140,255,0.15)';
+    ctx.lineTo(cx + Math.cos(a) * (Math.min(cx, cy) - 10), cy + Math.sin(a) * (Math.min(cx, cy) - 10));
+    ctx.strokeStyle = 'rgba(80,160,255,0.25)';
     ctx.stroke();
   }
 })();
