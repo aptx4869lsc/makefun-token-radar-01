@@ -12,63 +12,61 @@
     });
   }
 
-  function money(n) {
-    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
-    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
-    return String(Math.round(n));
-  }
-
   function rows() {
-    var out = DATA.rows.slice();
-    if (state.category !== 'all') out = out.filter(function (r) { return r.category === state.category; });
-    if (state.q) {
-      var q = state.q.toLowerCase();
-      out = out.filter(function (r) { return (r.name + ' ' + r.slug).toLowerCase().indexOf(q) >= 0; });
-    }
+    var out = DATA.rows.filter(function (r) {
+      if (state.category !== 'all' && r.category !== state.category) return false;
+      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0) return false;
+      return true;
+    });
+    var key = state.sort === 'score' ? 'impliedValue' : state.sort === 'risk' ? 'risk' : 'momentum';
     out.sort(function (a, b) {
-      var d = a[state.sort] - b[state.sort];
-      if (d === 0) d = a.slug < b.slug ? -1 : 1;
-      return d * state.dir;
+      var d = (a[key] - b[key]) * state.dir;
+      if (d !== 0) return d;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
     return out;
   }
 
   function render() {
     var list = rows();
-    if (!list.length) {
-      app.innerHTML = '<p class="empty">No protocols match.</p>';
-      return;
-    }
-    var head = '<header><h1>Token Radar</h1><p class="sub">Pre-token protocols ranked by implied value from the sealed snapshot.</p></header>';
-    var cats = ['all'].concat(DATA.categories);
-    var controls =
-      '<div class="controls">' +
-      '<input id="q" type="search" placeholder="Search protocols&hellip;" value="' + esc(state.q) + '">' +
-      '<select id="cat">' +
-      cats.map(function (c) { return '<option value="' + esc(c) + '"' + (c === state.category ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
-      '</select>' +
-      '<select id="sort">' +
-      [['score', 'Score'], ['implied_value_usd', 'Implied value'], ['momentum', 'Momentum'], ['activity', 'Activity']].map(function (p) {
-        return '<option value="' + p[0] + '"' + (p[0] === state.sort ? ' selected' : '') + '>' + p[1] + '</option>';
-      }).join('') +
-      '</select>' +
-      '</div>';
-    var body = '<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Implied</th><th class="num">Mult</th><th>Farm plan</th></tr></thead><tbody>';
-    list.forEach(function (r, i) {
-      body += '<tr><td class="num">' + (i + 1) + '</td><td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>' +
-        '<td>' + esc(r.category) + '</td>' +
-        '<td class="num">' + money(r.tvl_usd) + '</td>' +
-        '<td class="num">' + money(r.implied_value_usd) + '</td>' +
-        '<td class="num">' + r.implied_multiple + 'x</td>' +
-        '<td class="plan">' + esc(r.farm_plan) + '</td></tr>';
+    var cats = ['all'].concat(DATA.rows.map(function (r) { return r.category; }).filter(function (v, i, a) { return a.indexOf(v) === i; }));
+    var html = '<h1>Token Radar</h1>';
+    html += '<p class="sub">Pre-token protocols ranked by implied value. ' + esc(DATA.model) + '.</p>';
+    html += '<div class="controls">';
+    html += '<input id="q" type="search" placeholder="Filter by name" value="' + esc(state.q) + '">';
+    html += '<select id="cat">';
+    cats.forEach(function (c) {
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
     });
-    body += '</tbody></table>';
-    app.innerHTML = head + controls + body;
+    html += '</select>';
+    html += '<select id="sort">';
+    [['score', 'Implied value'], ['momentum', 'Momentum'], ['risk', 'Risk']].forEach(function (s) {
+      html += '<option value="' + s[0] + '"' + (state.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
+    });
+    html += '</select>';
+    html += '</div>';
+    html += '<table><thead><tr>';
+    ['#', 'Protocol', 'Category', 'Implied', 'Momentum', 'Risk', 'Farm plan'].forEach(function (h) {
+      html += '<th>' + h + '</th>';
+    });
+    html += '</tr></thead><tbody>';
+    if (!list.length) {
+      html += '<tr><td colspan="7" class="plan">No protocols match.</td></tr>';
+    }
+    list.forEach(function (r, i) {
+      html += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.name) + '</td><td>' + esc(r.category) + '</td>';
+      html += '<td>' + r.impliedValue.toFixed(2) + '</td>';
+      html += '<td class="' + (r.momentum >= 0 ? 'pos' : 'neg') + '">' + r.momentum.toFixed(1) + '</td>';
+      html += '<td class="' + (r.risk > 40 ? 'neg' : '') + '">' + r.risk.toFixed(1) + '</td>';
+      html += '<td class="plan">' + esc(r.farmPlan) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    html += '<div class="model">Model: ' + esc(DATA.model) + '. Implied value is this board\'s own claim, not make.fun\'s.</div>';
+    app.setAttribute('aria-busy', 'false');
+    app.innerHTML = html;
     document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; render(); });
     document.getElementById('cat').addEventListener('change', function (e) { state.category = e.target.value; render(); });
     document.getElementById('sort').addEventListener('change', function (e) { state.sort = e.target.value; render(); });
-    app.setAttribute('aria-busy', 'false');
   }
 
   render();

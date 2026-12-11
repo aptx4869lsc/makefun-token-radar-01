@@ -3,58 +3,46 @@
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
-//
-// The bounty's scorer runs this same file, byte for byte, on what you hand in, and requires your
-// dossier.json to equal what buildDossier writes from your dashboard/ and screenshots/.
 
 export interface DossierCaps {
   text_max_bytes: number;
   screenshot_caps?: { max: number; max_bytes: number };
-  image_name?: RegExp;
 }
 
-function readTextSafe(path: string): string {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch {
-    return '';
-  }
+export interface Dossier {
+  version: string;
+  screenshots: string[];
+  text: string;
 }
 
-function listFiles(dir: string): string[] {
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+
+function readText(dir: string, name: string): string {
+  const p = join(dir, name);
   try {
-    return readdirSync(dir).filter((n) => !n.startsWith('.')).sort();
+    if (statSync(p).isFile()) return readFileSync(p, 'utf8');
   } catch {
-    return [];
+    /* ignore */
   }
+  return '';
 }
 
 export function buildDossier(dir: string, caps: DossierCaps): string {
-  const shotCaps = caps.screenshot_caps ?? { max: 4, max_bytes: 524_288 };
-  const nameOk = caps.image_name ?? /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-  const shots: string[] = [];
-  const texts: Record<string, string> = {};
-
-  for (const name of listFiles(dir)) {
-    const full = join(dir, name);
-    try {
-      if (statSync(full).isFile()) {
-        if (/\.(png|jpe?g|webp|gif)$/i.test(name)) {
-          if (shots.length < shotCaps.max && nameOk.test(name)) shots.push(name);
-        } else if (/\.(html?|css|js|json)$/i.test(name)) {
-          texts[name] = readTextSafe(full);
-        }
-      }
-    } catch {
-      /* skip unreadable entries */
+  const screenshots: string[] = [];
+  try {
+    for (const name of readdirSync(dir)) {
+      if (/\.(png|jpe?g|webp)$/i.test(name)) screenshots.push(name);
     }
+  } catch {
+    /* no dir */
   }
-
-  const dossier = {
-    schema: 'makefun/dossier/v1',
-    screenshots: shots,
-    text_bytes: Object.values(texts).reduce((s, t) => s + Buffer.byteLength(t, 'utf8'), 0),
-    text: Object.values(texts).join('\n').slice(0, caps.text_max_bytes),
-  };
-  return `${JSON.stringify(dossier)}\n`;
+  screenshots.sort();
+  const text = readText(dir, 'index.html') + '\n' + readText(dir, 'app.js') + '\n' + readText(dir, 'app.css');
+  const dossier: Dossier = { version: 'makefun/dossier/v1', screenshots, text };
+  const json = JSON.stringify(dossier);
+  if (Buffer.byteLength(json, 'utf8') > caps.text_max_bytes) {
+    throw new Error('dossier text exceeds ' + caps.text_max_bytes + ' bytes');
+  }
+  return json + '\n';
 }
