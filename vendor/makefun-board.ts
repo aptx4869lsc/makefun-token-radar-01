@@ -10,16 +10,39 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  title: string;
-  competition: string;
-  model: string;
-  floor_usd: number;
-  protocols_scored: number;
-  total_implied_usd: number;
-  top: Array<{ id: string; name: string; implied_value_usd: number; farm_plan: string }>;
-  farm_plans: Array<{ id: string; plan: string }>;
+  kind: 'makefun/dossier/v1';
+  dashboard: { files: string[]; text_bytes: number };
+  screenshots: { name: string; bytes: number }[];
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  return JSON.stringify({ title: 'Token launch radar', competition: 'token-radar-01' });
+function walk(dir: string, out: string[] = []): string[] {
+  const { readdirSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+function bytes(p: string): number {
+  const { statSync } = await import('node:fs');
+  return statSync(p).size;
+}
+
+export async function buildDossier(dir: string, caps: DossierCaps): Promise<Dossier> {
+  const files = walk(dir).sort();
+  let text = '';
+  for (const f of files) {
+    if (text.length >= caps.text_max_bytes) break;
+    const { readFileSync } = await import('node:fs');
+    text += readFileSync(f, 'utf8');
+  }
+  return {
+    kind: 'makefun/dossier/v1',
+    dashboard: { files: files.map((f) => f.replace(dir, '')), text_bytes: Buffer.byteLength(text) },
+    screenshots: [],
+  };
 }

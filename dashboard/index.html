@@ -10,6 +10,25 @@
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true">
   <p class="loading">Loading radar&hellip;</p>
+  <section id="summary" aria-label="Radar summary"></section>
+  <section id="filters" aria-label="Filters">
+    <input id="q" type="search" placeholder="Search protocols" aria-label="Search protocols">
+    <select id="category" aria-label="Category"><option value="all">All categories</option></select>
+    <select id="sort" aria-label="Sort">
+      <option value="score">Score</option>
+      <option value="tvl_usd">TVL</option>
+      <option value="implied_value_usd">Implied value</option>
+      <option value="change_24h">24h change</option>
+    </select>
+  </section>
+  <table id="table">
+    <caption>Pre-token protocols ranked by implied value</caption>
+    <thead>
+      <tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Implied value</th><th>24h</th><th>Farm plan</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="empty" hidden>No protocols match.</p>
 </main>
 <script src="data.js"></script>
 <script src="app.js"></script>
