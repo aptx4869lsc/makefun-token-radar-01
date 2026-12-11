@@ -71,3 +71,4 @@ copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 
 const dossier = buildDossier({ board, radar });
 writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2));
+// revised in build pass 2: tightened output
