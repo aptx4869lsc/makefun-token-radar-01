@@ -11,71 +11,74 @@
 
 <header class="topbar">
   <div class="brand">
-    <span class="mark" aria-hidden="true">◎</span>
+    <span class="mark" aria-hidden="true"></span>
     <div>
       <h1>Token launch radar</h1>
-      <p class="tagline">Pre-token protocols ranked by what their record is worth if it stayed as it is.</p>
+      <p class="tagline">Pre-token protocols ranked by what their record is worth today.</p>
     </div>
   </div>
   <div class="controls">
-    <label class="search">
-      <span class="sr-only">Filter protocols</span>
-      <input id="filter" type="search" placeholder="Filter by name or slug" autocomplete="off">
+    <label class="field">
+      <span>Category</span>
+      <select id="filter-category">
+        <option value="all">All categories</option>
+      </select>
     </label>
-    <select id="category" aria-label="Filter by category">
-      <option value="">All categories</option>
-    </select>
-    <button id="sort-toggle" type="button" aria-pressed="false">Value ↓</button>
+    <label class="field">
+      <span>Watchlist only</span>
+      <input type="checkbox" id="filter-watch">
+    </label>
+    <label class="field">
+      <span>Min implied value</span>
+      <input type="number" id="filter-min" min="0" step="1" value="0">
+    </label>
+    <button type="button" id="reset">Reset</button>
   </div>
 </header>
 
-<main id="board" class="board">
-  <p class="empty" hidden>No protocols match this filter.</p>
-  <table class="rank">
-    <caption class="sr-only">Ranked pre-token protocols by implied token value</caption>
-    <thead>
-      <tr>
-        <th scope="col" class="c-rank">#</th>
-        <th scope="col">Protocol</th>
-        <th scope="col" class="c-cat">Category</th>
-        <th scope="col" class="c-tvl">TVL</th>
-        <th scope="col" class="c-val">Implied value</th>
-        <th scope="col" class="c-watch">Watch</th>
-      </tr>
-    </thead>
-    <tbody id="rows"></tbody>
-  </table>
-</main>
-
-<section id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
-  <div class="drawer-backdrop" data-close></div>
-  <article class="drawer-panel" role="dialog" aria-modal="true">
-    <button class="drawer-close" type="button" data-close aria-label="Close details">×</button>
-    <header class="drawer-head">
-      <p class="drawer-rank" id="drawer-rank"></p>
-      <h2 id="drawer-title"></h2>
-      <p class="drawer-slug" id="drawer-slug"></p>
-      <dl class="drawer-stats">
-        <div><dt>Implied value</dt><dd id="drawer-value"></dd></div>
-        <div><dt>TVL</dt><dd id="drawer-tvl"></dd></div>
-        <div><dt>Age</dt><dd id="drawer-age"></dd></div>
-        <div><dt>Category</dt><dd id="drawer-cat"></dd></div>
-      </dl>
-    </header>
-    <section class="drawer-plan">
-      <h3>How to farm this protocol</h3>
-      <ol id="drawer-steps" class="steps"></ol>
-    </section>
-    <section class="drawer-note">
-      <h3>What the model says</h3>
-      <p id="drawer-note"></p>
-    </section>
-  </article>
+<section class="summary" aria-labelledby="summary-title">
+  <h2 id="summary-title">The board at a glance</h2>
+  <ul class="stats">
+    <li><span id="stat-rows">0</span><em>protocols ranked</em></li>
+    <li><span id="stat-watch">0</span><em>on the watchlist</em></li>
+    <li><span id="stat-value">0</span><em>total implied value (USD)</em></li>
+    <li><span id="stat-top">—</span><em>highest ranked protocol</em></li>
+  </ul>
+  <p class="note">
+    A protocol&rsquo;s launch is the token it may issue one day. This board prices
+    the record as it stands today and tells you what to farm before or after a
+    token is issued. It does not predict whether or when a token arrives.
+  </p>
 </section>
 
-<footer class="footnote">
-  <p>Implied value is this entry’s own claim from the sealed snapshot — not a prediction of whether or when a token is issued.</p>
-  <p>Every row carries a farm plan: what to do before or after a launch, in the protocol’s own terms.</p>
+<main id="board" class="board">
+  <table class="rank">
+    <caption class="sr-only">Ranked pre-token protocols by implied value</caption>
+    <thead>
+      <tr>
+        <th scope="col" class="num">Rank</th>
+        <th scope="col">Protocol</th>
+        <th scope="col">Category</th>
+        <th scope="col" class="num">Implied value (USD)</th>
+        <th scope="col">Watchlist</th>
+        <th scope="col">Farm plan</th>
+      </tr>
+    </thead>
+    <tbody id="rank-body"></tbody>
+  </table>
+  <p id="empty" class="empty" hidden>No protocol matches this filter.</p>
+</main>
+
+<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Protocol detail</h2>
+    <button type="button" id="drawer-close" aria-label="Close detail">Close</button>
+  </div>
+  <div id="drawer-body"></div>
+</aside>
+
+<footer class="foot">
+  <p>Static dashboard, no framework and no network. Data comes from <code>data.js</code>, written by <code>main.ts</code> from the same board.</p>
 </footer>
 
 <script src="data.js"></script>
