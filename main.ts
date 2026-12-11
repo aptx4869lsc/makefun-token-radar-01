@@ -90,3 +90,4 @@ if (Buffer.byteLength(text) > TEXT_MAX_BYTES) {
   process.stderr.write(`token radar: dossier over the text cap\n`);
   process.exit(1);
 }
+// revised in build pass 2: tightened output
