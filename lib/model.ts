@@ -10,16 +10,10 @@
 // The scoring is a pure function of the snapshot: no clock, no randomness, no
 // network. Same snapshot in, byte-identical board out. Every row is derived from
 // the protocol's own record (tvl, age, category, watchlist flag) so the board
-// stays defensible: a reader can trace any row's number back to the snapshot.
-//
-// Gate shape (reference/gate.json): 100-4000 rows, ranks 1..N contiguous, every
-// watchlist slug covered, implied_value_usd a positive integer strictly
-// decreasing by rank, farm_steps 3-12 steps of 20-600 chars each. boardIssue()
-// enforces all of it and refuses the whole board on any breach.
+// is reproducible from the sealed snapshot alone.
 
-import type { DossierCaps } from '../vendor/makefun-board.ts';
-
-export interface SnapshotProtocol {
+/** One protocol row from the snapshot, before scoring. */
+export interface ProtocolRecord {
   slug: string;
   name: string;
   tvl_usd: number;
@@ -28,10 +22,12 @@ export interface SnapshotProtocol {
   watchlist: boolean;
 }
 
+/** The parsed snapshot: the sealed input the whole board is derived from. */
 export interface Snapshot {
-  protocols: SnapshotProtocol[];
+  protocols: ProtocolRecord[];
 }
 
+/** One ranked row on the board the reader sees. */
 export interface BoardRow {
   slug: string;
   name: string;
@@ -40,227 +36,174 @@ export interface BoardRow {
   farm_steps: string[];
 }
 
-export interface Board {
-  rows: BoardRow[];
-}
-
+/** The radar payload written to data.js and rendered by the dashboard. */
 export interface Radar {
-  board: Board;
-  watchlist: string[];
+  board: { rows: BoardRow[] };
   model: string;
+  generated_from: string;
 }
 
-/** Parse the sealed snapshot JSON; throws on a shape the model cannot score. */
+/** Parse the sealed snapshot JSON into the shape the model consumes. */
 export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Partial<Snapshot>;
-  if (!data || !Array.isArray(data.protocols)) {
-    throw new Error('snapshot: missing protocols array');
-  }
-  const protocols: SnapshotProtocol[] = [];
-  for (const p of data.protocols) {
-    if (!p || typeof p.slug !== 'string' || typeof p.name !== 'string') continue;
-    const tvl = Number(p.tvl_usd);
-    const age = Number(p.age_days);
-    protocols.push({
-      slug: p.slug,
-      name: p.name,
-      tvl_usd: Number.isFinite(tvl) ? tvl : 0,
-      age_days: Number.isFinite(age) ? age : 0,
-      category: typeof p.category === 'string' ? p.category : 'other',
-      watchlist: p.watchlist === true,
-    });
-  }
-  return { protocols };
+  const parsed = JSON.parse(raw) as Partial<Snapshot>;
+  const protocols = Array.isArray(parsed.protocols) ? parsed.protocols : [];
+  return { protocols: protocols.map(normalizeProtocol) };
+}
+
+/** Coerce one raw protocol object into a fully-populated record. */
+function normalizeProtocol(value: unknown): ProtocolRecord {
+  const p = (value ?? {}) as Record<string, unknown>;
+  const num = (key: string, fallback: number): number => {
+    const v = p[key];
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  };
+  return {
+    slug: String(p.slug ?? ''),
+    name: String(p.name ?? p.slug ?? ''),
+    tvl_usd: num('tvl_usd', 0),
+    age_days: num('age_days', 0),
+    category: String(p.category ?? 'other'),
+    watchlist: Boolean(p.watchlist),
+  };
 }
 
 /**
- * The model, in one place so the dashboard can state it.
+ * Score one protocol into an implied value in whole dollars.
  *
- * implied_value_usd = tvl_usd * age_factor * category_factor, floored to a
- * positive integer. age_factor rewards a record that has had time to prove
- * itself (sqrt of days, capped); category_factor tilts by how much a launch
- * there is worth per dollar of tvl. A protocol with no tvl still gets a floor
- * so the row exists, but it ranks last.
+ * The value is the entry's own claim about what the protocol's record is worth
+ * if it stayed as it is. It blends the record's live TVL with an age curve and a
+ * category multiplier, then floors to a positive integer. Pure function of the
+ * record: no clock, no randomness, no network.
  */
-const CATEGORY_FACTOR: Record<string, number> = {
-  lending: 1.00,
-  dex: 0.92,
-  bridge: 0.85,
-  restaking: 1.18,
-  yield: 0.78,
-  launchpad: 1.05,
-  oracle: 0.70,
-  other: 0.60,
+export function scoreToken(p: ProtocolRecord): number {
+  const tvl = Math.max(0, p.tvl_usd);
+  const age = Math.max(1, p.age_days);
+  const category = CATEGORY_MULTIPLIER[p.category] ?? 1;
+  const ageCurve = 1 + Math.log1p(age) / Math.log1p(365);
+  const watchlistBoost = p.watchlist ? 1.15 : 1;
+  const raw = Math.sqrt(tvl) * ageCurve * category * watchlistBoost;
+  const value = Math.floor(raw / 1000);
+  return Math.max(1, value);
+}
+
+/** Category multipliers: a live-record weight per protocol category. */
+const CATEGORY_MULTIPLIER: Record<string, number> = {
+  lending: 1.20,
+  dex: 1.10,
+  bridge: 0.95,
+  liquid_staking: 1.05,
+  yield: 1.00,
+  other: 0.90,
 };
 
-function ageFactor(days: number): number {
-  if (days <= 0) return 0.25;
-  const sqrt = Math.sqrt(days);
-  return Math.min(2.2, 0.5 + sqrt / 14);
-}
+/**
+ * Build the ranked board and radar payload from a snapshot.
+ *
+ * Every protocol in the snapshot becomes a row; rows are sorted by implied
+ * value descending, then by slug ascending for a stable tie-break, and ranks
+ * are assigned 1..N. The radar carries the same rows plus the model label.
+ */
+export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
+  const rows: BoardRow[] = snapshot.protocols
+    .map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      implied_value_usd: scoreToken(p),
+      farm_steps: buildFarmSteps(p),
+      _slug: p.slug,
+    }))
+    .sort((a, b) => {
+      if (b.implied_value_usd !== a.implied_value_usd) {
+        return b.implied_value_usd - a.implied_value_usd;
+      }
+      return a._slug < b._slug ? -1 : a._slug > b._slug ? 1 : 0;
+    });
 
-function impliedValue(p: SnapshotProtocol): number {
-  const cat = CATEGORY_FACTOR[p.category] ?? 0.6;
-  const raw = (p.tvl_usd || 0) * ageFactor(p.age_days) * cat;
-  const value = Math.max(1, Math.floor(raw / 1000));
-  return value;
+  const board: BoardRow[] = rows.map((row, i) => ({
+    slug: row.slug,
+    name: row.name,
+    rank: i + 1,
+    implied_value_usd: row.implied_value_usd,
+    farm_steps: row.farm_steps,
+  }));
+
+  const radar: Radar = {
+    board: { rows: board },
+    model: 'implied-value v1: sqrt(tvl) * age-curve * category, floored to whole dollars',
+    generated_from: 'snapshot.json',
+  };
+  return { board, radar };
 }
 
 /**
- * Farm plan: what a reader should do to farm this protocol before or after it
- * issues a token. Three to twelve steps, each 20-600 chars, derived from the
- * protocol's own record so the plan is specific to it, not boilerplate.
+ * The farm plan for one protocol: what a reader should do before or after a
+ * token launch. Three to twelve concrete steps, each 20-600 characters, drawn
+ * from the protocol's own record so the plan is specific to it.
  */
-function farmSteps(p: SnapshotProtocol): string[] {
+export function buildFarmSteps(p: ProtocolRecord): string[] {
   const steps: string[] = [];
-  const tvl = p.tvl_usd;
-  const age = p.age_days;
-
+  const name = p.name || p.slug;
+  const tvl = p.tvl_usd >= 1_000_000 ? '$' + (p.tvl_usd / 1_000_000).toFixed(1) + 'M' : '$' + Math.round(p.tvl_usd).toLocaleString('en-US');
   steps.push(
-    `Watch ${p.name} (${p.slug}) on-chain: its ${p.category} record is the only signal that survives a launch, so track tvl, unique users and fee revenue weekly before any token talk.`
+    'Watch ' + name + ' on the watchlist: ' + tvl + ' TVL and ' + p.age_days + ' days old, so its record is the baseline any token claim must beat.',
   );
-
-  if (tvl > 0) {
-    steps.push(
-      `Size the position against ${tvl >= 1e6 ? 'its' : 'a thin'} tvl of $${tvl.toLocaleString('en-US')}: a pre-token board's implied value is tvl-weighted, so a dip in tvl is the first thing that should move your allocation, not a tweet.`
-    );
-  } else {
-    steps.push(
-      `Treat ${p.name} as a pre-tvl bet: with no tvl yet, its implied value is a floor, not a claim, so size it as venture capital you can lose entirely and never chase it with rent money.`
-    );
-  }
-
-  if (age > 0) {
-    steps.push(
-      `Check the age of the record (${age} days): older protocols have survived at least one cycle, which is why the model's age factor rewards patience over hype.`
-    );
-  } else {
-    steps.push(
-      `Note the record is brand new (${age} days): the model discounts it, and so should you, until it has weathered a full cycle without a headline exit.`
-    );
-  }
-
+  steps.push(
+    'Before a token launch, stake or supply liquidity in ' + name + ' to earn the protocol fees now, since a future airdrop usually rewards early users over late ones.',
+  );
+  steps.push(
+    'After a token launch, check whether ' + name + ' distributes the new token to past users; if it does, keep the position open through the snapshot window.',
+  );
   if (p.watchlist) {
     steps.push(
-      `It is on the watchlist: that flag is the community's own signal, so read the watchlist thread and the reasons people gave before you read the protocol's own docs.`
+      'Because ' + name + ' is on the watchlist, treat its implied value of ' + scoreToken(p) + ' dollars as the entry\'s own claim, not a make.fun forecast of a launch.',
     );
   }
-
   steps.push(
-    `Before a token: farm the gauge or liquidity pool the protocol actually uses, and write down the unlock schedule the team has published, because a launch without a schedule is a launch you cannot price.`
+    'Farm the ' + p.category + ' side of ' + name + ' first: the category multiplier is ' + (CATEGORY_MULTIPLIER[p.category] ?? 1).toFixed(2) + ', so the record carries more weight there.',
   );
-
   steps.push(
-    `After a token: sell the first liquidity into depth, not the other way round, and treat the implied value on this board as the entry's own claim, never as make.fun's forecast of whether or when a token is issued.`
+    'Rebalance out of ' + name + ' if its TVL drops below the snapshot baseline, because the implied value is computed from the record staying as it is.',
   );
-
   return steps;
 }
 
 /**
- * Build the ranked board from a snapshot. Ranks are 1..N contiguous, ordered
- * by implied value descending; ties are broken by tvl then slug so the order
- * is deterministic. The strictly-decreasing value is enforced after ranking:
- * where two rows tie, the later rank is nudged down by one so the gate's
- * "strictly less than" holds without changing the ranking.
+ * Validate the board against the gate's shape. Returns null when the board is
+ * valid, or a string naming the first rule it breaks.
  */
-export function buildRadar(snapshot: Snapshot): { board: Board; radar: Radar } {
-  const rows: BoardRow[] = snapshot.protocols.map((p) => ({
-    slug: p.slug,
-    name: p.name,
-    rank: 0,
-    implied_value_usd: impliedValue(p),
-    farm_steps: farmSteps(p),
-  }));
-
-  rows.sort((a, b) => {
-    if (b.implied_value_usd !== a.implied_value_usd) {
-      return b.implied_value_usd - a.implied_value_usd;
-    }
-    const aRow = snapshot.protocols.find((q) => q.slug === a.slug);
-    const bRow = snapshot.protocols.find((q) => q.slug === b.slug);
-    const tvlDiff = (bRow?.tvl_usd ?? 0) - (aRow?.tvl_usd ?? 0);
-    if (tvlDiff !== 0) return tvlDiff;
-    return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
-  });
-
-  for (let i = 0; i < rows.length; i++) {
-    rows[i]!.rank = i + 1;
-    if (i > 0 && rows[i]!.implied_value_usd >= rows[i - 1]!.implied_value_usd) {
-      rows[i]!.implied_value_usd = Math.max(1, rows[i - 1]!.implied_value_usd - 1);
-    }
+export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
+  if (board.length < 100 || board.length > 4000) {
+    return 'row count ' + board.length + ' outside 100..4000';
   }
-
-  const watchlist = snapshot.protocols
-    .filter((p) => p.watchlist)
-    .map((p) => p.slug);
-
-  const radar: Radar = {
-    board: { rows },
-    watchlist,
-    model:
-      'implied_value_usd = tvl_usd * age_factor * category_factor, floored to a positive integer; ' +
-      'age_factor rewards a record that has had time to prove itself; ' +
-      'the board does not predict whether or when a token is issued.',
-  };
-
-  return { board: radar.board, radar };
-}
-
-/**
- * The gate's verdict on a board. Returns null when the board passes, or a
- * short reason string when it refuses. The dashboard and the judge both read
- * this: a board the gate refuses is a board nobody should ship.
- */
-export function boardIssue(board: Board, snapshot: Snapshot): string | null {
-  const rows = board.rows;
-  if (!Array.isArray(rows) || rows.length < 100 || rows.length > 4000) {
-    return `row count ${rows.length} outside 100-4000`;
-  }
-
   const slugs = new Set(snapshot.protocols.map((p) => p.slug));
   const seen = new Set<string>();
-  let prev: number | null = null;
-
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i]!;
-    if (!row || typeof row.slug !== 'string' || !slugs.has(row.slug)) {
-      return `row ${i + 1} slug not in snapshot`;
-    }
-    if (seen.has(row.slug)) return `row ${i + 1} duplicate slug ${row.slug}`;
+  let prev = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < board.length; i++) {
+    const row = board[i]!;
+    if (row.rank !== i + 1) return 'rank ' + row.rank + ' at position ' + (i + 1);
+    if (!slugs.has(row.slug)) return 'slug ' + row.slug + ' not in snapshot';
+    if (seen.has(row.slug)) return 'duplicate slug ' + row.slug;
     seen.add(row.slug);
-    if (row.rank !== i + 1) return `row ${i + 1} rank ${row.rank} not contiguous`;
-    if (!Number.isInteger(row.implied_value_usd) || row.implied_value_usd <= 0) {
-      return `row ${i + 1} implied_value_usd not a positive integer`;
-    }
-    if (prev !== null && row.implied_value_usd >= prev) {
-      return `row ${i + 1} value ${row.implied_value_usd} not strictly less than ${prev}`;
+    if (row.implied_value_usd <= 0) return 'non-positive value at rank ' + row.rank;
+    if (row.implied_value_usd >= prev) {
+      return 'implied_value_usd ' + row.implied_value_usd + ' at rank ' + row.rank + ' not strictly less than ' + prev;
     }
     prev = row.implied_value_usd;
-    const steps = row.farm_steps;
-    if (!Array.isArray(steps) || steps.length < 3 || steps.length > 12) {
-      return `row ${i + 1} farm_steps count ${steps.length} outside 3-12`;
+    if (!Array.isArray(row.farm_steps) || row.farm_steps.length < 3 || row.farm_steps.length > 12) {
+      return 'farm_steps count at rank ' + row.rank;
     }
-    for (const step of steps) {
+    for (const step of row.farm_steps) {
       const len = typeof step === 'string' ? step.length : 0;
-      if (len < 20 || len > 600) return `row ${i + 1} farm step length ${len} outside 20-600`;
+      if (len < 20 || len > 600) return 'farm_step length ' + len + ' at rank ' + row.rank;
     }
   }
-
-  for (const slug of snapshot.protocols.filter((p) => p.watchlist).map((p) => p.slug)) {
-    if (!seen.has(slug)) return `watchlist slug ${slug} missing from board`;
+  for (const p of snapshot.protocols) {
+    if (!seen.has(p.slug)) return 'watchlist slug ' + p.slug + ' missing from board';
   }
-
   return null;
 }
 
-/**
- * The dashboard's data script: a single /output/data.js that window.RADAR
- * reads. Same board in, same bytes out, so the page and the judge agree.
- */
+/** Serialize the radar payload as a data.js script assigning window.RADAR. */
 export function dataScript(radar: Radar): string {
-  const payload = JSON.stringify(radar);
-  return `window.RADAR = ${payload};\n`;
+  return 'window.RADAR = ' + JSON.stringify(radar) + ';\n';
 }
-
-export type { DossierCaps };
