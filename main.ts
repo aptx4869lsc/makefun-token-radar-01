@@ -41,6 +41,11 @@ if (issue !== null) {
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
+writeFileSync(join(out, 'dossier.json'), buildDossier(out, {
+  text_max_bytes: TEXT_MAX_BYTES,
+  screenshots: SCREENSHOT_CAPS,
+  image_name: IMAGE_NAME,
+}));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -51,25 +56,13 @@ function copyFiles(from: string, to: string): string[] {
     if (name.startsWith('.')) continue;
     const src = join(from, name);
     if (!statSync(src).isFile()) continue;
-    const dst = join(to, name);
-    copyFileSync(src, dst);
+    copyFileSync(src, join(to, name));
     copied.push(name);
   }
   return copied;
 }
 
-const dashboardFiles = copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-const screenshotFiles = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
+copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 
-writeFileSync(
-  join(out, 'dossier.json'),
-  buildDossier(out, {
-    text_max_bytes: TEXT_MAX_BYTES,
-    screenshots: { max: SCREENSHOT_CAPS.max, max_bytes: SCREENSHOT_CAPS.max_bytes },
-    dashboard: { max_files: 400, max_bytes: 4_194_304 },
-  }),
-);
-
-process.stdout.write(
-  `token radar: ${board.length} rows, dashboard ${dashboardFiles.length} files, screenshots ${screenshotFiles.length} files -> ${out}\n`,
-);
+process.stdout.write(`token radar: ${board.length} rows -> ${out}\n`);
