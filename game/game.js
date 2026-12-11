@@ -10,45 +10,36 @@
   var ctx = canvas.getContext('2d');
   var cx = canvas.width / 2;
   var cy = canvas.height / 2;
-  var maxR = Math.min(cx, cy) - 8;
+  var maxR = Math.min(cx, cy) - 4;
   var steps = (window.RADAR_CONFIG && window.RADAR_CONFIG.sweepSteps) || 360;
+  var angle = 0;
 
-  function ring(r, color) {
+  function drawRing(r) {
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = '#2a3550';
+    ctx.lineWidth = 1;
     ctx.stroke();
   }
 
-  function draw(angle) {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#0b0f1a';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    for (var i = 1; i <= 4; i++) {
-      ring((maxR / 4) * i, i === 4 ? '#2a3550' : '#1a2238');
-    }
-
-    ctx.strokeStyle = '#3d7eff';
-    ctx.lineWidth = 2;
+  function drawSweep() {
+    var x2 = cx + Math.cos(angle) * maxR;
+    var y2 = cy + Math.sin(angle) * maxR;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(angle) * maxR, cy + Math.sin(angle) * maxR);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = '#4a9eff';
+    ctx.lineWidth = 2;
     ctx.stroke();
-
-    ctx.fillStyle = '#3d7eff';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  var angle = 0;
-  function frame() {
-    draw(angle);
     angle += (Math.PI * 2) / steps;
-    if (angle > Math.PI * 2) angle -= Math.PI * 2;
-    requestAnimationFrame(frame);
   }
 
-  frame();
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (var i = 1; i <= 4; i++) drawRing((maxR / 4) * i);
+    drawSweep();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
+  }
+
+  draw();
 })();

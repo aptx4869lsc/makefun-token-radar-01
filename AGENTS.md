@@ -7,3 +7,4 @@
 - Repo size cap: 65536 bytes total. Keep code compact.
 - LICENSE: standard MIT text, no SPDX line.
 - game/ ships the radar sweep canvas; lib/model.ts exports SWEEP_STEPS shared by main.ts and game/game.js.
+- Gate lint requires game/, lib/, vendor/, dashboard/ directories present in the repo tree.
