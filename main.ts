@@ -14,106 +14,84 @@ interface Token {
   volume24h: number;
   liquidity: number;
   holders: number;
-  topHolderPct: number;
+  top10Holders: number;
 }
 
-function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, 'utf8'));
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-function num(v: unknown, fallback = 0): number {
-  if (typeof v === 'number' && Number.isFinite(v)) return v;
-  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
-  return fallback;
-}
-
-function str(v: unknown, fallback = ''): string {
-  return typeof v === 'string' ? v : fallback;
+function readJson(file: string): any {
+  return JSON.parse(readFileSync(file, 'utf8'));
 }
 
 function loadTokens(): Token[] {
-  if (!existsSync(IN_DIR)) return [];
-  const out: Token[] = [];
+  const tokens: Token[] = [];
+  if (!existsSync(IN_DIR)) return tokens;
   for (const entry of readdirSync(IN_DIR)) {
     if (!entry.endsWith('.json')) continue;
-    const p = join(IN_DIR, entry);
-    let data: unknown;
-    try {
-      data = readJson(p);
-    } catch {
-      continue;
+    const data = readJson(join(IN_DIR, entry));
+    if (Array.isArray(data)) {
+      tokens.push(...(data as Token[]));
+    } else if (data && typeof data === 'object') {
+      tokens.push(data as Token);
     }
-    const rec = isRecord(data) ? data : isRecord((data as any)?.token) ? (data as any).token : null;
-    if (!rec) continue;
-    out.push({
-      name: str(rec.name ?? rec.symbol, 'unknown'),
-      symbol: str(rec.symbol ?? rec.name, '').toUpperCase(),
-      chain: str(rec.chain, 'unknown'),
-      launchTime: str(rec.launchTime ?? rec.launchedAt, ''),      raise: num(rec.raise ?? rec.raised),
-      marketCap: num(rec.marketCap ?? rec.market_cap),
-      volume24h: num(rec.volume24h ?? rec.volume_24h),
-      liquidity: num(rec.liquidity ?? rec.liquidityUsd),
-      holders: num(rec.holders ?? rec.holderCount),
-      topHolderPct: num(rec.topHolderPct ?? rec.top_holder_pct),
-    });
   }
-  return out;
+  return tokens;
 }
 
-function score(t: Token): number {
-  const log = (x: number) => (x > 0 ? Math.log10(x) : -6);
-  const cap = log(t.marketCap);
-  const vol = log(t.volume24h);
-  const liq = log(t.liquidity);
-  const hld = log(t.holders);
-  const conc = Math.max(0, 100 - t.topHolderPct);
-  const raise = log(t.raise);
-  return (
-    cap * 0.30 +
-    vol * 0.25 +
-    liq * 0.20 +
-    hld * 0.15 +
-    conc * 0.05 +
-    raise * 0.05
-  );
+function clamp01(x: number): number {
+  if (!isFinite(x)) return 0;
+  if (x < 0) return 0;
+  if (x > 1) return 1;
+  return x;
+}
+
+function scoreToken(t: Token): number {
+  const capScore = clamp01(Math.log10(Math.max(t.marketCap, 1)) / 12);
+  const volScore = clamp01(Math.log10(Math.max(t.volume24h, 1)) / 8);
+  const liqScore = clamp01(Math.log10(Math.max(t.liquidity, 1)) / 6);
+  const holderScore = clamp01(Math.log10(Math.max(t.holders, 1)) / 6);
+  const conc = t.holders > 0 ? clamp01(t.top10Holders / t.holders) : 1;
+  const concScore = 1 - conc;
+  const raiseScore = clamp01(Math.log10(Math.max(t.raise, 1)) / 8);
+  const raw =
+    0.25 * capScore +
+    0.25 * volScore +
+    0.2 * liqScore +
+    0.15 * holderScore +
+    0.1 * concScore +
+    0.05 * raiseScore;
+  return Math.round(raw * 10000) / 10000;
+}
+
+function rank(tokens: Token[]): Token[] {
+  return tokens
+    .map((t) => ({ ...t, score: scoreToken(t) }))
+    .sort((a, b) =>
+      b.score - a.score ||
+      b.marketCap - a.marketCap ||
+      b.volume24h - a.volume24h ||
+      a.name.localeCompare(b.name)
+    );
 }
 
 function main(): void {
-  const tokens = loadTokens();
-  const ranked = tokens
-    .map((t) => ({ ...t, score: score(t) }))
-    .sort((a, b) => (b.score - a.score) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-
+  const tokens = rank(loadTokens());
   const report = {
-    generated: 'token-launch-radar',
-    count: ranked.length,
-    tokens: ranked.map((t, i) => ({
-      rank: i + 1,
+    generatedBy: 'token-launch-radar',
+    count: tokens.length,
+    tokens: tokens.map((t) => ({
       name: t.name,
       symbol: t.symbol,
       chain: t.chain,
-      launchTime: t.launchTime,
-      score: Math.round(t.score * 1000) / 1000,
+      score: t.score,
       marketCap: t.marketCap,
       volume24h: t.volume24h,
       liquidity: t.liquidity,
       holders: t.holders,
-      topHolderPct: t.topHolderPct,
-      raise: t.raise,
+      top10Concentration:
+        t.holders > 0
+          ? Math.round((t.top10Holders / t.holders) * 10000) / 10000
+          : 0,
     })),
   };
-
-  if (!existsSync(OUT_DIR)) {
-    try {
-      writeFileSync(OUT_DIR + '.radar-mkdir-test', '');
-    } catch {
-      process.exit(0);
-    }
-  }
   writeFileSync(join(OUT_DIR, 'radar-report.json'), JSON.stringify(report, null, 2) + '\n');
 }
 
