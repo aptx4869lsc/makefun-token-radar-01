@@ -11,64 +11,68 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-
   function money(n) {
-    return '$' + Number(n).toLocaleString('en-US');
+    if (!isFinite(n)) return '—';
+    if (Math.abs(n) >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return n.toFixed(0);
   }
 
-  function rows() {
-    var out = DATA.rows.slice();
-    if (state.category !== 'all') out = out.filter(function (r) { return r.category === state.category; });
-    if (state.q) {
+  var rows = DATA.rows || [];
+
+  function visible() {
+    return rows.filter(function (r) {
+      if (state.category !== 'all' && String(r.category) !== state.category) return false;
+      if (!state.q) return true;
       var q = state.q.toLowerCase();
-      out = out.filter(function (r) { return (r.name + ' ' + r.id + ' ' + r.farm_plan).toLowerCase().indexOf(q) >= 0; });
-    }
-    var key = state.sort === 'score' ? 'implied_value_usd' : state.sort === 'tvl' ? 'tvl' : 'risk_score';
-    out.sort(function (a, b) {
-      var d = (a[key] - b[key]) * state.dir;
-      if (d !== 0) return d;
-      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-    });
-    return out;
+      return (r.name + ' ' + r.slug).toLowerCase().indexOf(q) >= 0;
+    }).slice();
   }
 
   function render() {
-    var list = rows();
+    var list = visible();
+    list.sort(function (a, b) {
+      var av = a[state.sort], bv = b[state.sort];
+      if (typeof av === 'string') return state.dir * av.localeCompare(bv);
+      return state.dir * (av - bv);
+    });
+    var html = '<h1>Token Radar</h1>';
+    html += '<p class="lede">Pre-token protocols ranked by implied value against a ' +
+      money(DATA.floor) + ' USD floor. A board's claim, not make.fun's.</p>';
+    html += '<div class="panel"><div class="controls">' +
+      '<input id="q" placeholder="Search name or slug" value="' + esc(state.q) + '">' +
+      '<select id="sort">' +
+      ['score', 'tvl_usd', 'implied_value_usd', 'name'].map(function (k) {
+        return '<option value="' + k + '"' + (state.sort === k ? ' selected' : '') + '>' + k + '</option>';
+      }).join('') +
+      '</select><button id="dir">direction</button>' +
+      '</div></div>';
     if (!list.length) {
-      app.innerHTML = '<p class="empty">No protocol matches this filter.</p>';
-      return;
+      html += '<p class="empty">No protocols match.</p>';
+    } else {
+      html += '<div class="panel"><table><thead><tr>' +
+        '<th>#</th><th>Protocol</th><th class="num">TVL</th>' +
+        '<th class="num">Implied value</th><th class="num">Score</th>' +
+        '<th>Farm plan</th></tr></thead><tbody>';
+      list.forEach(function (r, i) {
+        html += '<tr><td class="num">' + (i + 1) + '</td>' +
+          '<td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>' +
+          '<td class="num">' + money(r.tvl_usd) + '</td>' +
+          '<td class="num">' + money(r.implied_value_usd) + '</td>' +
+          '<td class="num">' + (r.score || 0).toFixed(3) + '</td>' +
+          '<td>' + esc(r.farm_plan) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
     }
-    var html = '<header><h1>Token Radar</h1><p class="sub">Pre-token protocols ranked by implied value. ' + DATA.count + ' protocols, ' + money(DATA.total_implied_usd) + ' total.</p></header>';
-    html += '<div class="controls">';
-    html += '<input id="q" type="search" placeholder="Search name or id" value="' + esc(state.q) + '">';
-    html += '<select id="cat">';
-    html += '<option value="all">All categories</option>';
-    DATA.categories.forEach(function (c) {
-      html += '<option value="' + esc(c) + '"' + (c === state.category ? ' selected' : '') + '>' + esc(c) + '</option>';
-    });
-    html += '</select>';
-    html += '<select id="sort">';
-    [['score', 'Implied value'], ['tvl', 'TVL'], ['risk', 'Risk']].forEach(function (pair) {
-      html += '<option value="' + pair[0] + '"' + (pair[0] === state.sort ? ' selected' : '') + '>' + pair[1] + '</option>';
-    });
-    html += '</select>';
-    html += '<button id="dir">Sort ' + (state.dir < 0 ? 'desc' : 'asc') + '</button>';
-    html += '</div>';
-    html += '<table><thead><tr><th>Protocol</th><th class="num">Implied value</th><th class="num">TVL</th><th class="num">Risk</th><th>Farm plan</th></tr></thead><tbody>';
-    list.forEach(function (r) {
-      html += '<tr><td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.id) + '</small></td>';
-      html += '<td class="num">' + esc(r.implied_value_text) + '</td>';
-      html += '<td class="num">' + money(r.tvl) + '</td>';
-      html += '<td class="num' + (r.risk_score > 70 ? ' negative' : '') + '">' + r.risk_score + '</td>';
-      html += '<td><span class="plan">' + esc(r.farm_plan) + '</span></td></tr>';
-    });
-    html += '</tbody></table>';
     app.innerHTML = html;
-    app.setAttribute('aria-busy', 'false');
-    document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; render(); });
-    document.getElementById('cat').addEventListener('change', function (e) { state.category = e.target.value; render(); });
-    document.getElementById('sort').addEventListener('change', function (e) { state.sort = e.target.value; render(); });
-    document.getElementById('dir').addEventListener('click', function () { state.dir = -state.dir; render(); });
+    app.removeAttribute('aria-busy');
+    var q = document.getElementById('q');
+    if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
+    var s = document.getElementById('sort');
+    if (s) s.addEventListener('change', function () { state.sort = s.value; render(); });
+    var d = document.getElementById('dir');
+    if (d) d.addEventListener('click', function () { state.dir = -state.dir; render(); });
   }
 
   render();

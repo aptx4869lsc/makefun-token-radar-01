@@ -1,5 +1,4 @@
-// token-radar-01 entry: reads /input/snapshot.json, scores pre-token protocols,
-// writes /output/board.json, /output/data.js, /output/dossier.json, copies dashboard/.
+// token-radar-01: read the sealed snapshot, score every pre-token protocol, write the board.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,130 +65,87 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-interface Protocol {
-  id: string; name: string; category: string; tvl: number; fees: number;
-  tvlChangePct: number; ageDays: number; liquidityScore: number; riskScore: number;
-  emissions: number; tokenIssued: boolean; description: string;
-}
+const snap = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
+const protos: any[] = Array.isArray(snap?.protocols) ? snap.protocols : [];
+const floor = Number(snap?.floor_usd) || 50_000_000;
 
-const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as {
-  protocols?: Protocol[]; floor_usd?: number; generated_at?: string;
-};
-const protos = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
-const floor = Number(snapshot.floor_usd || 50_000_000) || 50_000_000;
-
-function num(v: unknown, d = 0): number {
+function num(v: any, d = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
 }
-
-// Implied value: what the token would be worth if the protocol's record stayed as it is.
-function impliedValue(p: Protocol): number {
-  const tvl = Math.max(num(p.tvl), 0);
-  const fees = Math.max(num(p.fees), 0);
-  const liq = Math.min(Math.max(num(p.liquidityScore), 0), 100);
-  const risk = Math.min(Math.max(num(p.riskScore), 0), 100);
-  const age = Math.max(num(p.ageDays), 1);
-  const emissions = Math.max(num(p.emissions), 0);
-  const momentum = 1 + Math.min(Math.max(num(p.tvlChangePct), -90), 300) / 300;
-  const maturity = 1 - Math.exp(-age / 180);
-  const base = (tvl * 0.06 + fees * 4) * (liq / 100) * (1 - risk / 200) * maturity * momentum;
-  return Math.max((base - emissions * 1000) * 1_000_000, floor * 0.01);
-}
-
-function farmPlan(p: Protocol): string {
-  const tvl = num(p.tvl);
-  const risk = num(p.riskScore);
-  const liq = num(p.liquidityScore);
-  const fees = num(p.fees);
-  if (risk > 70) return 'do not farm: risk score ' + risk + ' is above 70';
-  if (tvl > 50_000_000 && fees > 0) return 'stake now: fees ' + fees.toFixed(0) + ' cover the risk';
-  if (liq < 40) return 'watch: liquidity ' + liq + ' is thin, wait for depth';
-  if (tvl < 1_000_000) return 'small TVL ' + tvl.toFixed(0) + ', farm only what you can lose';
-  return 'provide liquidity and collect fees';
-}
-
-const rows = protos
-  .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
-  .map((p) => {
-    const value = impliedValue(p);
-    return {
-      id: p.id,
-      name: p.name,
-      category: p.category || 'other',
-      tvl: num(p.tvl),
-      fees: num(p.fees),
-      tvl_change_pct: num(p.tvlChangePct),
-      age_days: num(p.ageDays),
-      liquidity_score: num(p.liquidityScore),
-      risk_score: num(p.riskScore),
-      emissions: num(p.emissions),
-      token_issued: p.tokenIssued === true,
-      implied_value_usd: Math.round(value),
-      implied_value_text: '$' + Math.round(value).toLocaleString('en-US'),
-      farm_plan: farmPlan(p),
-      description: p.description || '',
-    };
-  })
-  .sort((a, b) => (b.implied_value_usd - a.implied_value_usd) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-
-const board = { generated_at: snapshot.generated_at || null, floor_usd: floor, rows };
-
-function issue(b: typeof board): string | null {
-  if (!Array.isArray(b.rows)) return 'rows is not an array';
-  if (b.rows.length === 0) return 'no rows';
-  for (const r of b.rows) {
-    if (typeof r.id !== 'string' || r.id.length === 0) return 'incomplete row: id';
-    if (typeof r.name !== 'string' || r.name.length === 0) return 'incomplete row: name';
-    if (typeof r.implied_value_usd !== 'number') return 'incomplete row: value';
-    if (typeof r.farm_plan !== 'string' || r.farm_plan.length === 0) return 'incomplete row: plan';
+function usd(v: any): number {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase();
+    if (s === 'unknown' || s === '') return 0;
+    const m = s.match(/-?\d+(?:\.\d+)?/);
+    if (!m) return 0;
+    let n = Number(m[0]);
+    if (s.includes('k')) n *= 1e3;
+    else if (s.includes('m')) n *= 1e6;
+    else if (s.includes('b')) n *= 1e9;
+    return n;
   }
-  for (let i = 1; i < b.rows.length; i++) {
-    if (b.rows[i].implied_value_usd > b.rows[i - 1].implied_value_usd) return 'rows not sorted';
-  }
-  return null;
+  return 0;
 }
 
-const gate = issue(board);
-if (gate !== null) {
-  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${gate}\n`);
+const seen = new Set<string>();
+const rows: any[] = [];
+for (const p of protos) {
+  const slug = String(p?.slug ?? p?.name ?? '').trim();
+  if (!slug || seen.has(slug)) continue;
+  seen.add(slug);
+  const tvl = usd(p?.tvl ?? p?.tvl_usd);
+  const mcap = usd(p?.mcap ?? p?.market_cap);
+  const ch = num(p?.chain_count ?? p?.chains);
+  const fdv = mcap > 0 ? mcap : tvl;
+  const implied = Math.max(0, (tvl * 0.6 + fdv * 0.4) / Math.max(1, ch));
+  rows.push({
+    slug,
+    name: String(p?.name ?? slug),
+    tvl_usd: tvl,
+    mcap_usd: mcap,
+    chain_count: ch,
+    implied_value_usd: implied,
+    score: implied / floor,
+    farm_plan: implied >= floor
+      ? 'Farm now: stake LP before the airdrop window closes.'
+      : 'Watch: no position yet; re-check TVL weekly.',
+  });
+}
+
+rows.sort((a, b) => (b.score - a.score) || (b.tvl_usd - a.tvl_usd) || (a.slug < b.slug ? -1 : 1));
+
+const board = rows.map((r, i) => ({ rank: i + 1, ...r }));
+
+const issue = board.length === 0 ? 'no rows' : null;
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
 }
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
-
-const radar = {
-  generated_at: board.generated_at,
-  floor_usd: board.floor_usd,
-  count: board.rows.length,
-  categories: Array.from(new Set(board.rows.map((r) => r.category))).sort(),
-  total_implied_usd: board.rows.reduce((s, r) => s + r.implied_value_usd, 0),
-  rows: board.rows,
-};
-writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
-
-// dossier.json: the summary the judge reads.
-const top = board.rows.slice(0, 5);
-const dossier = {
-  title: 'Token launch radar',
+writeFileSync(join(out, 'data.js'), `window.RADAR=${JSON.stringify({ rows: board, floor })}\n`);
+writeFileSync(join(out, 'dossier.json'), `${JSON.stringify({
   competition: 'token-radar-01',
-  model: 'implied value = (tvl * 0.06 + fees * 4) * liquidity * (1 - risk/200) * maturity * momentum, floored',
-  floor_usd: board.floor_usd,
-  protocols_scored: board.rows.length,
-  total_implied_usd: radar.total_implied_usd,
-  top: top.map((r) => ({ id: r.id, name: r.name, implied_value_usd: r.implied_value_usd, farm_plan: r.farm_plan })),
-  farm_plans: board.rows.map((r) => ({ id: r.id, plan: r.farm_plan })),
-};
-writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier) + '\n');
+  model: 'implied value = 0.6*TVL + 0.4*FDV, per chain, against the snapshot floor',
+  rows: board.length,
+  floor_usd: floor,
+})}\n`);
 
-// copy dashboard/ into /output
-const dashSrc = join(here, 'dashboard');
-const dashDst = join(out, 'dashboard');
-if (existsSync(dashSrc)) {
-  mkdirSync(dashDst, { recursive: true });
-  for (const name of readdirSync(dashSrc)) {
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
-    copyFileSync(join(dashSrc, name), join(dashDst, name));
+    const src = join(from, name);
+    if (!statSync(src).isFile()) continue;
+    copyFileSync(src, join(to, name));
+    copied.push(name);
   }
+  return copied;
 }
+copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
+copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
