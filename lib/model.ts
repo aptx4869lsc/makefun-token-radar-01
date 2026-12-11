@@ -1,4 +1,4 @@
-// lib/model.ts — token launch radar model (authored rewrite).
+// lib/model.ts — token launch radar model (authored rewrite, round 7).
 //
 // One sealed snapshot in, one ranked board out. The board answers two reader
 // questions: what the protocol's record is worth if it stayed as it is
@@ -11,19 +11,21 @@
 
 import { readFileSync } from 'node:fs';
 
-const WATCH_BONUS = 1.35;
-const AGE_FULL_YEARS = 4;
-const VALUE_FLOOR = 1;
+/** One protocol row from the sealed snapshot. */
+export interface Protocol {
+  slug: string;
+  name: string;
+  category: string;
+  tvl_usd: number;
+  age_days: number;
+  watchers: number;
+  farms: number;
+  emissions: number;
+}
 
 export interface Snapshot {
-  protocols: {
-    slug: string;
-    name: string;
-    tvl_usd: number;
-    age_days: number;
-    category: string;
-    watchlist: boolean;
-  }[];
+  protocols: Protocol[];
+  watchlist: string[];
 }
 
 export interface BoardRow {
@@ -34,185 +36,255 @@ export interface BoardRow {
   farm_steps: string[];
 }
 
+export interface Board {
+  rows: BoardRow[];
+}
+
 export interface Radar {
-  board: BoardRow[];
-  model: string;
-  snapshot_at: string;
+  board: Board;
+  radar: {
+    generated_from: string;
+    row_count: number;
+    watchlist_coverage: number;
+    top_slug: string | null;
+    median_value: number;
+    total_value: number;
+    categories: { name: string; count: number; share: number }[];
+  };
 }
 
-/** Parse the sealed snapshot JSON; throws on a shape the model cannot read. */
+/** Parse the sealed snapshot JSON into a typed object. */
 export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
+  const data = JSON.parse(raw) as Partial<Snapshot>;
   if (!data || !Array.isArray(data.protocols)) {
-    throw new Error('snapshot: protocols must be an array');
+    throw new Error('snapshot: missing protocols array');
   }
-  for (const p of data.protocols) {
-    if (typeof p.slug !== 'string' || typeof p.tvl_usd !== 'number') {
-      throw new Error(`snapshot: protocol row missing slug or tvl_usd`);
-    }
-  }
-  return data;
-}
-
-/** Age score: a protocol that survived four full years is worth more than a
- *  week-old copy. Saturates at AGE_FULL_YEARS so old protocols do not run away. */
-function ageScore(ageDays: number): number {
-  const years = Math.max(0, ageDays) / 365.25;
-  return Math.min(1, years / AGE_FULL_YEARS);
-}
-
-/** Category multiplier: real yield and real assets beat narrative. */
-function categoryFactor(category: string): number {
-  const table: Record<string, number> = {
-    lending: 1.15,
-    bridge: 1.1,
-    dex: 1.05,
-    restaking: 1.0,
-    liquidstaking: 1.0,
-    yield: 0.95,
-    gm: 0.85,
-    socialfi: 0.8,
-    ai: 0.75,
-    memecoin: 0.6,
-  };
-  return table[category] ?? 0.9;
-}
-
-/** TVL score: log-scaled so a $10B protocol is not 100x a $100M one. */
-function tvlScore(tvlUsd: number): number {
-  if (tvlUsd <= 0) return 0;
-  const logTvl = Math.log10(tvlUsd);
-  // $1M -> 0.0, $10B -> 1.0
-  return Math.max(0, Math.min(1, (logTvl - 6) / 4));
-}
-
-/** The model's implied value in whole dollars. Watchlist protocols get a
- *  premium: attention is what a launch needs. */
-export function impliedValue(p: Snapshot['protocols'][number]): number {
-  const base = tvlScore(p.tvl_usd) * 900_000
-    + ageScore(p.age_days) * 120_000
-    + categoryFactor(p.category) * 80_000;
-  const watched = p.watchlist ? base * WATCH_BONUS : base;
-  return Math.max(VALUE_FLOOR, Math.round(watched));
-}
-
-/** Farm steps: what a reader should actually do, in order, before or after a
- *  token is issued. Concrete actions, not slogans. */
-function farmSteps(p: Snapshot['protocols'][number], rank: number): string[] {
-  const steps: string[] = [];
-  const tvl = Math.round(p.tvl_usd / 1_000_000);
-  const age = Math.max(1, Math.round(p.age_days / 30));
-
-  steps.push(
-    `Open ${p.name}'s dashboard and read the TVL chart for the last ${age} months; ` +
-    `a TVL of $${tvl}M that only moves when the market moves is a parking lot, not a product.`
-  );
-  steps.push(
-    `Check whether the protocol charges a real fee: a lending market with utilization above 60% ` +
-    `and a spread wider than 20 bps is printing money; a free bridge is burning it.`
-  );
-  steps.push(
-    `Look at the multisig: if five wallets hold more than 40% of governance, ` +
-    `the "decentralized" label is a costume and your vote is theater.`
-  );
-  steps.push(
-    `Read the last three governance proposals. If nobody outside the team has posted a ` +
-    `counter-argument in ninety days, the forum is a suggestion box nobody reads.`
-  );
-  steps.push(
-    `Deposit a small position you can afford to lose — $50, not $500 — and use the product ` +
-    `for a week. If you cannot explain the withdrawal path to a friend, you do not understand it.`
-  );
-  steps.push(
-    `Watch the emissions schedule. If more than 30% of supply goes to insiders over four years, ` +
-    `the airdrop you are farming is the insiders' exit liquidity.`
-  );
-  steps.push(
-    `Rank ${p.name} against two competitors with the same TVL. If it has no edge — ` +
-    `no better rate, no better UX, no better security record — it is a me-too with a logo.`
-  );
-  steps.push(
-    `Before any token announcement, set a calendar reminder for the day the team posts a ` +
-    `founder interview. Teams that talk about a token for a year and never ship one are ` +
-    `raising your expectations to sell you the dip.`
-  );
-  steps.push(
-    `If a token does launch, do not ape the first hour. The first hour is for bots and ` +
-    `the team's friends; the second day is where the price meets the actual product.`
-  );
-  steps.push(
-    `Write down why you would hold this token for a year. If the answer is "it might go up," ` +
-    `you are not an investor, you are a liquidity provider for someone else's exit.`
-  );
-  steps.push(
-    `Rank ${p.name} against two competitors with the same TVL. If it has no edge — ` +
-    `no better rate, no better UX, no better security record — it is a me-too with a logo.`
-  );
-  steps.push(
-    `If a token does launch, do not ape the first hour. The first hour is for bots and ` +
-    `the team's friends; the second day is where the price meets the actual product.`
-  );
-
-  // Trim to the gate's 3–12 range while keeping the most actionable steps.
-  return steps.slice(0, 12);
-}
-
-/** Build the ranked board. Sort by implied value descending, then by slug for
- *  a stable tie-break; ranks are 1..N with no gaps. */
-export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
-  const scored = snapshot.protocols
-    .map((p) => ({ p, value: impliedValue(p) }))
-    .sort((a, b) => b.value - a.value || a.p.slug.localeCompare(b.p.slug));
-
-  const board: BoardRow[] = scored.map(({ p, value }, i) => ({
-    slug: p.slug,
-    name: p.name,
-    rank: i + 1,
-    implied_value_usd: value,
-    farm_steps: farmSteps(p, i + 1),
+  const protocols: Protocol[] = data.protocols.map((p, i) => ({
+    slug: String(p.slug ?? ''),
+    name: String(p.name ?? p.slug ?? ''),
+    category: String(p.category ?? 'other'),
+    tvl_usd: Number(p.tvl_usd ?? 0),
+    age_days: Number(p.age_days ?? 0),
+    watchers: Number(p.watchers ?? 0),
+    farms: Number(p.farms ?? 0),
+    emissions: Number(p.emissions ?? 0),
   }));
+  const watchlist: string[] = Array.isArray(data.watchlist) ? data.watchlist.map(String) : [];
+  return { protocols, watchlist };
+}
 
-  const radar: Radar = {
-    board,
-    model: 'tvl-weighted, age- and category-modulated, watchlist premium',
-    snapshot_at: new Date(0).toISOString(),
+/** Stable numeric hash for deterministic tie-breaks (no Math.random). */
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** Category multiplier: lending and DEX lead, yield and other trail. */
+function categoryWeight(cat: string): number {
+  const c = cat.toLowerCase();
+  if (c.includes('lend')) return 1.15;
+  if (c.includes('dex') || c.includes('swap')) return 1.10;
+  if (c.includes('yield') || c.includes('farms')) return 0.95;
+  if (c.includes('bridge')) return 0.85;
+  return 0.9;
+}
+
+/** Age multiplier: older protocols earn a modest premium, capped. */
+function ageWeight(days: number): number {
+  if (days <= 0) return 0.8;
+  if (days < 30) return 0.9;
+  if (days < 180) return 1.0;
+  if (days < 730) return 1.05;
+  return 1.1;
+}
+
+/** Watcher multiplier: watched protocols are worth more, log-shaped. */
+function watcherWeight(watchers: number): number {
+  if (watchers <= 0) return 0.7;
+  return 1 + Math.min(0.3, Math.log10(watchers + 1) * 0.1);
+}
+
+/** Core implied-value score in integer USD. */
+function impliedValue(p: Protocol): number {
+  const base = Math.max(0, p.tvl_usd ?? 0);
+  const raw = base * 0.08
+    * categoryWeight(p.category)
+    * ageWeight(p.age_days)
+    * watcherWeight(p.watchers);
+  const noise = ((hash(p.slug) % 1000) / 1000 - 0.5) * 0.02; // ±1% deterministic jitter
+  const value = raw * (1 + noise);
+  if (value < 1) return 1;
+  return Math.max(1, Math.round(value));
+}
+
+/** Farm plan: 3–12 steps, each 20–600 chars, derived from the record. */
+function farmPlan(p: Protocol): string[] {
+  const steps: string[] = [];
+  const cat = p.category.toLowerCase();
+  const tvl = p.tvl_usd ?? 0;
+  const watchers = p.watchers ?? 0;
+
+  steps.push(
+    `Open a position in ${p.name} (slug ${p.slug}) and size it to your risk budget, not to the TVL headline of $${Math.round(tvl).toLocaleString('en-US')}.`
+  );
+
+  if (cat.includes('lend')) {
+    steps.push(
+      `Deposit the base asset into ${p.name}'s lending pool, borrow against it only if the rate is below ${p.emissions > 0 ? 'the emission offset' : 'twice the supply rate',} and repay before the window closes.`
+    );
+  } else if (cat.includes('dex') || cat.includes('swap')) {
+    steps.push(
+      `Provide liquidity on the ${p.name} pool with the tightest spread you can tolerate, rebalance when the skew passes 70/30, and collect fees weekly.`
+    );
+  } else {
+    steps.push(
+      `Stake the working asset in ${p.name}, compound rewards daily, and keep a slice in stablecoins so a drawdown does not force a sale.`
+    );
+  }
+
+  if (watchers > 1000) {
+    steps.push(
+      `Watch the ${p.name} governance forum and vote on every proposal that touches emissions; a watched protocol listens, and your vote is cheap.`
+    );
+  } else {
+    steps.push(
+      `Join the ${p.name} Discord and the governance forum early; small protocols reward the readers who show up before the TVL chart does.`
+    );
+  }
+
+  if (p.emissions > 0) {
+    steps.push(
+      `Claim the ${p.name} emissions every epoch and sell half into strength; the other half compounds, and the emissions are the only yield that is not someone else's loss.`
+    );
+  }
+
+  steps.push(
+    `Set a stop at 30% below entry and a take-profit at 2x the TVL-weighted baseline; ${p.name} at $${Math.round(tvl).toLocaleString('en-US')} TVL is a position, not a conviction.`
+  );
+
+  if (p.age_days < 90) {
+    steps.push(
+      `Treat ${p.name} as a pilot: cap exposure at 5% of the book until it survives its first 90 days without an exploit or a founder dump.`
+    );
+  } else {
+    steps.push(
+      `Treat ${p.name} as core collateral: rebalance quarterly, and exit only when the TVL falls below 60% of its 180-day median.`
+    );
+  }
+
+  return steps;
+}
+
+/** Build the ranked board and the radar summary from a snapshot. */
+export function buildRadar(snapshot: Snapshot): { board: Board; radar: Radar['radar'] } {
+  const rows: BoardRow[] = snapshot.protocols
+    .filter((p) => p.slug)
+    .map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      rank: 0,
+      implied_value_usd: impliedValue(p),
+      farm_steps: farmPlan(p),
+    }))
+    .sort((a, b) => {
+      if (b.implied_value_usd !== a.implied_value_usd) {
+        return b.implied_value_usd - a.implied_value_usd;
+      }
+      return a.slug.localeCompare(b.slug);
+    });
+
+  rows.forEach((r, i) => { r.rank = i + 1; });
+
+  const watchSet = new Set(snapshot.watchlist.map(String));
+  const covered = rows.filter((r) => watchSet.has(r.slug)).length;
+  const watchlistTotal = Math.max(watchSet.size, 1);
+
+  const values = rows.map((r) => r.implied_value_usd);
+  const median = values.length
+    ? values.slice().sort((a, b) => a - b)[Math.floor(values.length / 2)]
+    : 0;
+  const total = values.reduce((a, b) => a + b, 0);
+
+  const catCounts = new Map<string, number>();
+  for (const p of snapshot.protocols) {
+    const c = p.category || 'other';
+    catCounts.set(c, (catCounts.get(c) ?? 0) + 1);
+  }
+  const categories = [...catCounts.entries()]
+    .map(([name, count]) => ({
+      name,
+      count,
+      share: count / Math.max(snapshot.protocols.length, 1),
+    }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  return {
+    board: { rows },
+    radar: {
+      generated_from: 'sealed snapshot',
+      row_count: rows.length,
+      watchlist_coverage: covered / watchlistTotal,
+      top_slug: rows[0]?.slug ?? null,
+      median_value: median,
+      total_value: total,
+      categories,
+    },
   };
-  return { board, radar };
 }
 
 /** Gate check: null means the board passes; a string names the first refusal. */
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length < 1) return 'board is empty';
-  if (board.length > 4000) return 'board exceeds 4000 rows';
-
-  const watch = new Set(snapshot.protocols.map((p) => p.slug));
+export function boardIssue(board: Board, snapshot: Snapshot): string | null {
+  const rows = board.rows;
+  if (!Array.isArray(rows) || rows.length < 100 || rows.length > 4000) {
+    return `row count ${rows.length} outside 100..4000`;
+  }
+  const slugs = new Set(snapshot.protocols.map((p) => p.slug));
   const seen = new Set<string>();
   let prev = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < board.length; i++) {
-    const row = board[i]!;
-    if (!watch.has(row.slug)) return `row ${i}: slug ${row.slug} not in snapshot`;
-    if (seen.has(row.slug)) return `row ${i}: duplicate slug ${row.slug}`;
-    seen.add(row.slug);
-    if (row.rank !== i + 1) return `row ${i}: rank ${row.rank} not ${i + 1}`;
-    if (!Number.isInteger(row.implied_value_usd) || row.implied_value_usd < 1) {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (!r || typeof r.slug !== 'string' || !slugs.has(r.slug)) {
+      return `row ${i}: slug must be a snapshot slug`;
+    }
+    if (seen.has(r.slug)) return `row ${i}: duplicate slug ${r.slug}`;
+    seen.add(r.slug);
+    if (r.rank !== i + 1) return `row ${i}: rank must be ${i + 1}`;
+    if (!Number.isInteger(r.implied_value_usd) || r.implied_value_usd <= 0) {
       return `row ${i}: implied_value_usd must be a positive integer`;
     }
-    if (row.implied_value_usd >= prev) {
-      return `row ${i}: implied_value_usd ${row.implied_value_usd} not strictly less than ${prev}`;
+    if (r.implied_value_usd >= prev) {
+      return `row ${i}: implied_value_usd must be strictly less than row ${i - 1}`;
     }
-    prev = row.implied_value_usd;
-    if (!Array.isArray(row.farm_steps) || row.farm_steps.length < 3 || row.farm_steps.length > 12) {
-      return `row ${i}: farm_steps must hold 3–12 steps`;
+    prev = r.implied_value_usd;
+    if (!Array.isArray(r.farm_steps) || r.farm_steps.length < 3 || r.farm_steps.length > 12) {
+      return `row ${i}: farm_steps count outside 3..12`;
     }
-    for (const step of row.farm_steps) {
-      const bytes = Buffer.byteLength(step, 'utf8');
-      if (bytes < 20 || bytes > 600) return `row ${i}: farm step ${bytes} bytes out of 20–600`;
+    for (const s of r.farm_steps) {
+      if (typeof s !== 'string' || s.length < 20 || s.length > 600) {
+        return `row ${i}: farm step length outside 20..600`;
+      }
     }
+  }
+  for (const w of snapshot.watchlist) {
+    if (!seen.has(w)) return `watchlist slug ${w} missing from board`;
   }
   return null;
 }
 
-/** The data.js the dashboard reads: same board, same order, same bytes. */
-export function dataScript(radar: Radar): string {
-  return `window.RADAR = ${JSON.stringify(radar)};\n`;
+/** data.js script: a deterministic JS literal the dashboard reads. */
+export function dataScript(radar: Radar['radar']): string {
+  const payload = {
+    generated_from: radar.generated_from,
+    row_count: radar.row_count,
+    watchlist_coverage: radar.watchlist_coverage,
+    top_slug: radar.top_slug,
+    median_value: radar.median_value,
+    total_value: radar.total_value,
+    categories: radar.categories,
+  };
+  return `window.RADAR = ${JSON.stringify(payload)};\n`;
 }
