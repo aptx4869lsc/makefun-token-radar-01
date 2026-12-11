@@ -7,9 +7,10 @@
 // (the outgate FAIL fix) with the entry, model, vendored library, ISO
 // timestamp and the board/radar payload.
 
-export interface Board {
-  rankings: Array<{ name: string; score: number; signals: Record<string, number> }>;
-  summary: { count: number; topScore: number; medianScore: number };
+export interface DossierInput {
+  board: Array<{ name: string; score: number; signals: Record<string, number>; rank?: number }>;
+  radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> };
+  snapshot: { protocols: Array<{ name: string }> };
 }
 
 export interface Dossier {
@@ -17,43 +18,21 @@ export interface Dossier {
   model: string;
   vendored: string;
   generated_at: string;
-  board: Board;
-  radar: unknown;
+  board: Array<{ name: string; score: number; signals: Record<string, number>; rank?: number }>;
+  radar: { sweepSteps: number; rings: number; protocols: Array<{ name: string; score: number }> };
+  snapshot: { protocols: Array<{ name: string }> };
 }
 
-export function renderBoard(scored: Array<{ name: string; score: number; signals: Record<string, number> }>): Board {
-  const sorted = [...scored].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  const rankings = sorted.map((row, i) => ({ rank: i + 1, name: row.name, score: row.score, signals: row.signals }));
-  const scores = sorted.map((r) => r.score);
-  const median = scores.length
-    ? scores.length % 2
-      ? scores[(scores.length - 1) / 2]
-      : (scores[scores.length / 2 - 1]! + scores[scores.length / 2]!) / 2
-    : 0;
+export function buildDossier(input: DossierInput): Dossier {
+  const scores = input.board.map((r) => r.score).sort((a, b) => a - b);
+  const median = scores.length ? scores[Math.floor(scores.length / 2)] : 0;
   return {
-    rankings,
-    summary: {
-      count: sorted.length,
-      topScore: scores[0] ?? 0,
-      medianScore: median,
-    },
-  };
-}
-
-export function buildDossier(input: {
-  entry: string;
-  model: string;
-  vendored: string;
-  generated_at: string;
-  board: Board;
-  radar: unknown;
-}): Dossier {
-  return {
-    entry: input.entry,
-    model: input.model,
-    vendored: input.vendored,
-    generated_at: input.generated_at,
+    entry: 'token-radar-01',
+    model: 'lib/model.ts',
+    vendored: 'vendor/makefun-board.ts',
+    generated_at: '1970-01-01T00:00:00.000Z',
     board: input.board,
     radar: input.radar,
+    snapshot: input.snapshot,
   };
 }

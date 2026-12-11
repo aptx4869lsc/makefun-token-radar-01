@@ -18,8 +18,8 @@
     ctx.arc(cx, cy, (canvas.width / 2) * (r / rings), 0, Math.PI * 2);
     ctx.stroke();
   }
-  for (var s = 0; s < steps; s++) {
-    var a = (s / steps) * Math.PI * 2;
+  for (var i = 0; i < steps; i++) {
+    var a = (i / steps) * Math.PI * 2;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(cx + Math.cos(a) * canvas.width / 2, cy + Math.sin(a) * canvas.width / 2);

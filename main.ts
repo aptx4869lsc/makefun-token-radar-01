@@ -11,7 +11,7 @@
 // cap by dropping the PNG shot assets and the redundant radar-data.js
 // copies.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
@@ -70,12 +70,5 @@ function copyFiles(from: string, to: string): string[] {
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'game'), join(out, 'game'));
 
-const dossier = buildDossier({
-  entry: 'token-radar-01',
-  model: 'lib/model.ts',
-  vendored: 'vendor/makefun-board.ts',
-  generated_at: new Date().toISOString(),
-  board,
-  radar,
-});
-writeFileSync(join(out, 'dossier.json'), JSON.stringify(dossier, null, 2));
+const dossier = buildDossier({ board, radar, snapshot });
+writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier, null, 2)}\n`);
