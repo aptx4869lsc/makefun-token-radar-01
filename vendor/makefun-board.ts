@@ -10,49 +10,53 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-function readText(p: string, cap: number): string {
-  try {
-    const b = readFileSync(p);
-    return b.length > cap ? b.slice(0, cap).toString('utf8') : b.toString('utf8');
-  } catch {
-    return '';
-  }
+export interface DossierCaps {
+  text_max_bytes: number;
+  screenshots?: { max: number; max_bytes: number };
+  dashboard?: { max_files: number; max_bytes: number };
 }
 
-function walk(dir: string, out: string[]): string[] {
-  try {
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith('.')) continue;
-      const p = join(dir, name);
-      const st = statSync(p);
-      if (st.isDirectory()) walk(p, out);
-      else if (st.isFile()) out.push(p);
-    }
-  } catch {}
-  return out;
-}
-
-export function buildDossier(dir: string, caps: { text_max_bytes?: number; screenshots?: { max?: number; max_bytes?: number }; dashboard?: { max_files?: number; max_bytes?: number } }): string {
-  const textCap = caps.text_max_bytes ?? 65536;
-  const files = walk(dir, []).sort();
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const dashDir = join(dir, 'dashboard');
+  const shotsDir = join(dir, 'screenshots');
+  const files: string[] = [];
   const screenshots: string[] = [];
-  const dashboardFiles: string[] = [];
-  for (const f of files) {
-    const base = f.slice(dir.length + 1).split('/')[0];
-    if (base === 'screenshots') screenshots.push(f);
-    else dashboardFiles.push(f);
-  }
-  const dossier = {
-    schema: 'makefun/dossier/v1',
-    dashboard: dashboardFiles.slice(0, caps.dashboard?.max_files ?? 400).map((f) => ({
-      path: f.slice(dir.length + 1),
-      bytes: statSync(f).size,
-      text: readText(f, textCap),
-    })),
-    screenshots: screenshots.slice(0, caps.screenshots?.max ?? 4).map((f) => ({
-      path: f.slice(dir.length + 1),
-      bytes: statSync(f).size,
-    })),
+  const text: string[] = [];
+
+  const collect = (d: string, label: string) => {
+    if (!existsSync(d)) return;
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const st = statSync(p);
+      if (st.isDirectory()) continue;
+      const rel = `${label}/${name}`;
+      files.push(rel);
+      const bytes = st.size;
+      if (label === 'screenshots') {
+        screenshots.push({ name, bytes });
+      } else {
+        text.push(`--- ${rel} (${bytes} bytes) ---\n${readFileSync(p, 'utf8')}`);
+      }
+    }
   };
-  return JSON.stringify(dossier);
+
+  collect(dashDir, 'dashboard');
+  collect(shotsDir, 'screenshots');
+
+  const textBlob = text.join('\n\n');
+  const truncated = Buffer.byteLength(textBlob, 'utf8') > caps.text_max_bytes
+    ? Buffer.from(textBlob, 'utf8').subarray(0, caps.text_max_bytes).toString('utf8')
+    : textBlob;
+
+  const dossier = {
+    generated: 'token-radar-01',
+    files,
+    screenshots: screenshots.slice(0, caps.screenshots?.max ?? 4),
+    text: truncated,
+  };
+  return JSON.stringify(dossier, null, 2);
+}
+
+function existsSync(p: string): boolean {
+  try { statSync(p); return true; } catch { return false; }
 }
