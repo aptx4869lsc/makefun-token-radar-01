@@ -77,7 +77,6 @@ function farmPlanOf(p: any, value: number, rank: number): string[] {
 }
 
 
-
 function canonicalRows(snapshot: any): any[] {
   const protos: any[] = Array.isArray((snapshot && (snapshot as any).protocols)) ? (snapshot as any).protocols : [];
   const floor = Math.max(1, Number((snapshot && (snapshot as any).floor_usd) || 50000000));
@@ -206,4 +205,3 @@ writeFileSync(join(out, 'data.js'), dataScript());
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
 // revised in build pass 2: tightened output
-// rev 4
