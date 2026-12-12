@@ -40,7 +40,7 @@ function monthsSince(listed: string): number {
   return Math.max(0, (AS_OF_MS - t) / (1000 * 60 * 60 * 24 * 30.4));
 }
 
-function valueOf(p: any, floor: number): number {
+function valueOf(p: any, floor: number): { value: number; parts: any } {
   const tvl = Math.max(0, Number(p && p.tvl_usd) || 0);
   const mcap = Math.max(0, Number(p && p.mcap_usd) || 0);
   const chg = Math.max(-0.8, Math.min(0.8, Number(p && p.change_7d) || 0));
@@ -56,7 +56,22 @@ function valueOf(p: any, floor: number): number {
   const ceiling = Math.min(mcap > 0 ? mcap * 0.35 : 1e14, tvl > 0 ? tvl * 3 : 1e14);
   const capped = Math.min(raw, ceiling);
   const bounded = tvl > 0 ? Math.min(Math.max(capped, tvl * 0.1), tvl * 3) : capped;
-  return Math.max(1, Math.min(1e14, Math.round(bounded)));
+  const value = Math.max(1, Math.min(1e14, Math.round(bounded)));
+  const parts = {
+    tvl: tvl,
+    category: category || 'unclassified',
+    cat_mult: Math.round(mult * 1000) / 1000,
+    mo_mult: Math.round(momentum * 1000) / 1000,
+    chg_pct: Math.round(chg * 10000) / 100,
+    age_months: Math.round(age * 10) / 10,
+    age_mult: Math.round(maturity * 1000) / 1000,
+    chain_mult: Math.round(spread * 1000) / 1000,
+    chains: chains,
+    mcap_mult: Math.round(mcapCap * 1000) / 1000,
+    raw: Math.round(raw),
+    cap_mult_used: raw > 0 ? Math.round((value / raw) * 1000) / 1000 : 1,
+  };
+  return { value: value, parts: parts };
 }
 
 function farmPlanOf(p: any, value: number, rank: number): string[] {
@@ -93,7 +108,8 @@ function canonicalRows(snapshot: any): any[] {
     const slug = String((p as any).slug || (p as any).name || '').trim().toLowerCase();
     if (!slug || seen[slug]) continue;
     seen[slug] = true;
-    items.push({ p: p, slug: slug, name: String((p as any).name || slug), value: valueOf(p, floor) });
+    const dv = valueOf(p, floor);
+    items.push({ p: p, slug: slug, name: String((p as any).name || slug), value: dv.value, parts: dv.parts });
   }
   for (const w of watchlist) {
     const slug = String(typeof w === 'string' ? w : (w && (w as any).slug) || (w && (w as any).name) || '').trim().toLowerCase();
@@ -122,6 +138,7 @@ function canonicalRows(snapshot: any): any[] {
       momentum: Number((chg * 100).toFixed(2)),
       fee_30d_usd: Math.max(0, Math.round(tvl * 0.0006 * (1 + chg))),
       emissions: Math.max(0, Math.round(tvl * 0.004)),
+      value_parts: (it as any).parts || null,
       farm_steps: farmPlanOf(it.p, v, rows.length + 1),
     });
   }
