@@ -142,6 +142,7 @@ function canonicalRows(snapshot: any): any[] {
       rank: rows.length + 1,
       implied_value_usd: v,
       tvl_usd: tvl,
+      mult: tvl ? Number((v / tvl).toFixed(2)) : 0,
       momentum: Number((chg * 100).toFixed(2)),
       fee_30d_usd: Math.max(0, Math.round(tvl * 0.0006 * (1 + chg))),
       emissions: Math.max(0, Math.round(tvl * 0.004)),
