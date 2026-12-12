@@ -105,7 +105,10 @@ function canonicalRows(snapshot: any): any[] {
   const watchlist: any[] = Array.isArray((snapshot && (snapshot as any).watchlist)) ? (snapshot as any).watchlist : [];
   const seen: Record<string, boolean> = {};
   const wset: Record<string, boolean> = {};
-  for (const w of watchlist) wset[String(w || '').trim().toLowerCase()] = true;
+  for (const w of watchlist) {
+    const s = typeof w === 'string' ? w : (w && (w as any).slug) || '';
+    if (s) wset[String(s).trim().toLowerCase()] = true;
+  }
   const items: any[] = [];
   for (const p of protos) {
     if (!p) continue;
