@@ -40,8 +40,6 @@
       '<th data-sort="category">Category</th><th data-sort="chains">Chains</th>' +
       '<th data-sort="implied_value_usd" class="num">Implied value</th>' +
       '<th data-sort="tvl_usd" class="num">TVL</th>' +
-      
-       +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
       html += '<tr class="row" data-slug="' + r.slug + '">' +
@@ -51,8 +49,6 @@
         '<td>' + (r.chains.length ? r.chains.slice(0, 2).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
-        
-         +
         '</tr>';
     });
     html += '</tbody></table>';
