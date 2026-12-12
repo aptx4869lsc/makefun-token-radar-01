@@ -8,6 +8,10 @@
 
   modelEl.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
 
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  };
   var usd = function (n) { return n == null || !isFinite(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); };
   var pct = function (x) { return (x * 100).toFixed(1) + '%'; };
 
@@ -87,11 +91,11 @@
       '<th data-sort="tvl_usd" class="num">TVL</th>' +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
-      html += '<tr class="row" data-slug="' + r.slug + '">' +
+      html += '<tr class="row" data-slug="' + esc(r.slug) + '">' +
         '<td>' + r.rank + '</td>' +
-        '<td>' + r.name + '</td>' +
-        '<td>' + r.category + '</td>' +
-        '<td>' + (r.chains.length ? r.chains.slice(0, 2).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
+        '<td>' + esc(r.name) + '</td>' +
+        '<td>' + esc(r.category) + '</td>' +
+        '<td>' + (r.chains.length ? r.chains.slice(0, 2).map(esc).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
         '</tr>';
@@ -119,13 +123,13 @@
     var d = document.createElement('div');
     d.className = 'drawer';
     d.innerHTML = '<div><h2>' + r.name + ' <small>#' + r.rank + '</small></h2>' +
-      '<p>Category: ' + r.category + ' · Chains: ' + r.chains.join(', ') + '</p>' +
+      '<p>Category: ' + esc(r.category) + ' · Chains: ' + r.chains.map(esc).join(', ') + '</p>' +
       '<p>Implied value: ' + usd(r.implied_value_usd) + ' · TVL: ' + usd(r.tvl_usd) +
 
       ' · Implied/TVL: ' + (r.tvl_usd ? (r.implied_value_usd / r.tvl_usd).toFixed(2) + '×' : '—') + '</p>' +
       '<p>Emissions: ' + (typeof r.emissions === "number" ? r.emissions.toLocaleString("en-US") : r.emissions) + '</p>' +
       '<h3>Farm plan</h3><ol>' +
-      r.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') +
+      r.farm_steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') +
       '</ol><button type="button">Close</button></div>';
     d.addEventListener('click', function (e) { if (e.target === d || e.target.tagName === 'BUTTON') document.body.removeChild(d); });
     document.body.appendChild(d);
