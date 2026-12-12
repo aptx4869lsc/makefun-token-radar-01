@@ -13,6 +13,7 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Implied value = TVL x category multiple x momentum x listing age x chain spread,
-capped by known market cap. The board's implied value is this entry's own claim,
-not make.fun's. Farm plans are per-row advice, not investment advice.
+Implied value = TVL x category multiple x momentum x listing-age factor x chain
+spread, capped by any known mcap. Every protocol gets a six-step farm plan:
+read the row, classify the tier, collect evidence, farm the needed asset only,
+exit on TVL or emissions, and log the bookkeeping.

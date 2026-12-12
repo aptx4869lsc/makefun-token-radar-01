@@ -13,70 +13,78 @@
     return n;
   }
 
-  function money(v) { return usd.format(v || 0); }
+  function txt(s) { return document.createTextNode(String(s)); }
 
   function rows() {
     var all = (DATA.board && DATA.board.rows) || DATA.rows || [];
-    var q = state.q.trim().toLowerCase();
     var out = all.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (!q) return true;
-      return (r.name + ' ' + r.slug + ' ' + (r.category || '')).toLowerCase().indexOf(q) >= 0;
+      if (!state.q) return true;
+      var q = state.q.toLowerCase();
+      return (r.name || r.slug || '').toLowerCase().indexOf(q) >= 0 || (r.category || '').toLowerCase().indexOf(q) >= 0;
     });
-    var key = state.sort === 'tvl' ? 'tvl_usd' : 'implied_value_usd';
-    out.sort(function (a, b) { return (b[key] - a[key]) * state.dir || (a.slug < b.slug ? -1 : 1); });
+    var key = state.sort;
+    out.sort(function (a, b) {
+      var av = a[key], bv = b[key];
+      if (typeof av === 'string' || typeof bv === 'string') {
+        return state.dir * String(av).localeCompare(String(bv));
+      }
+      return state.dir * (Number(av) - Number(bv));
+    });
     return out;
   }
 
+  function categories() {
+    var seen = {};
+    ((DATA.board && DATA.board.rows) || DATA.rows || []).forEach(function (r) {
+      if (r.category) seen[r.category] = true;
+    });
+    return Object.keys(seen).sort();
+  }
+
   function render() {
+    if (!app) return;
     app.innerHTML = '';
-    app.setAttribute('aria-busy', 'false');
-    var bar = el('div', { class: 'toolbar' });
-    var search = el('input', { type: 'search', placeholder: 'Search protocols', value: state.q });
-    search.addEventListener('input', function () { state.q = search.value; render(); });
-    var cats = ['all'].concat(Array.from(new Set(rows().map(function (r) { return r.category; })))).sort();
-    var pick = el('select');
-    cats.forEach(function (c) { pick.appendChild(el('option', { value: c }, [c])); });
-    pick.value = state.category;
-    pick.addEventListener('change', function () { state.category = pick.value; render(); });
-    var sortSel = el('select');
-    [['implied', 'Implied value'], ['tvl', 'TVL']].forEach(function (o) {
-      sortSel.appendChild(el('option', { value: o[0] }, [o[1]]));
-    });
-    sortSel.value = state.sort;
-    sortSel.addEventListener('change', function () { state.sort = sortSel.value; render(); });
-    bar.appendChild(search); bar.appendChild(pick); bar.appendChild(sortSel);
-    app.appendChild(bar);
-    var table = el('table');
-    var thead = el('thead');
-    var headRow = el('tr');
-    [['#', 60], ['Protocol', null], ['Category', 130], ['Implied value', 130], ['TVL', 120], ['7d', 80]].forEach(function (c) {
-      headRow.appendChild(el('th', { style: c[1] ? 'width:' + c[1] + 'px' : null }));
-    });
-    thead.appendChild(headRow);
-    table.appendChild(thead);
+    var cats = categories();
+    var controls = el('div', { class: 'controls' }, [
+      el('input', { type: 'search', placeholder: 'Search protocol or category', value: state.q, 'aria-label': 'Search' }),
+      el('select', { 'aria-label': 'Category' }, [el('option', { value: 'all' }, 'All categories')].concat(cats.map(function (c) { return el('option', { value: c }, c); }))),
+      el('select', { 'aria-label': 'Sort' }, [
+        el('option', { value: 'implied' }, 'Implied value'),
+        el('option', { value: 'tvl_usd' }, 'TVL'),
+        el('option', { value: 'momentum' }, 'Momentum'),
+      ]),
+    ]);
+    controls.children[0].addEventListener('input', function (e) { state.q = e.target.value; render(); });
+    controls.children[1].addEventListener('change', function (e) { state.category = e.target.value; render(); });
+    controls.children[2].addEventListener('change', function (e) { state.sort = e.target.value; render(); });
+    app.appendChild(el('section', { class: 'panel' }, [el('h2', {}, [txt('Watchlist')]), controls]));
+
+    var table = el('table', {}, [el('thead', {}, [el('tr', {}, [
+      el('th', {}, [txt('#')]), el('th', {}, [txt('Protocol')]), el('th', {}, [txt('Category')]),
+      el('th', { class: 'num' }, [txt('Implied value')]), el('th', { class: 'num' }, [txt('TVL')]),
+      el('th', { class: 'num' }, [txt('Momentum')]), el('th', {}, [txt('Farm plan')]),
+    ])])]);
     var tbody = el('tbody');
     rows().forEach(function (r) {
-      var tr = el('tr');
-      tr.appendChild(el('td', { class: 'num' }, [String(r.rank)]));
-      var nameCell = el('td');
-      nameCell.appendChild(el('strong', {}, [r.name]));
-      var det = el('details', { class: 'farm' });
-      det.appendChild(el('summary', {}, ['Farm plan']));
-      var ol = el('ol', { class: 'farm' });
-      (r.farm_steps || []).forEach(function (s) { ol.appendChild(el('li', {}, [s])); });
-      det.appendChild(ol);
-      nameCell.appendChild(det);
-      tr.appendChild(nameCell);
-      tr.appendChild(el('td', {}, [el('span', { class: 'tag' }, [r.category])]));
-      tr.appendChild(el('td', { class: 'num' }, [money(r.implied_value_usd)]));
-      tr.appendChild(el('td', { class: 'num' }, [money(r.tvl_usd)]));
-      var m = el('td', { class: 'num ' + (r.momentum >= 0 ? 'pos' : 'neg') }, [String(r.momentum) + '%']);
-      tr.appendChild(m);
+      var mom = Number(r.momentum || 0);
+      var tr = el('tr', {}, [
+        el('td', { class: 'rank' }, [txt(r.rank)]),
+        el('td', {}, [el('strong', {}, [txt(r.name)]), el('div', { class: 'model' }, [txt(r.slug)])]),
+        el('td', {}, [el('span', { class: 'tag' }, [txt(r.category)])]),
+        el('td', { class: 'num' }, [txt(usd(r.implied_value_usd))]),
+        el('td', { class: 'num' }, [txt(usd(r.tvl_usd))]),
+        el('td', { class: 'num ' + (mom >= 0 ? 'pos' : 'neg') }, [txt((mom >= 0 ? '+' : '') + mom.toFixed(2) + '%')]),
+        el('td', {}, [el('ol', { class: 'steps' }, (r.farm_steps || []).map(function (s) { return el('li', {}, [txt(s)]); })))]),
+      ]);
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
-    app.appendChild(table);
+    app.appendChild(el('section', { class: 'panel' }, [table]));
+
+    var model = DATA.model || (DATA.board && DATA.board.model) || '';
+    app.appendChild(el('section', { class: 'panel' }, [el('h2', {}, [txt('Model')]), el('p', { class: 'model' }, [txt(model)])]));
+    app.appendChild(el('footer', {}, [txt('Implied values are this entry\'s own claim, not make.fun\'s.')]));
   }
 
   render();
