@@ -41,7 +41,7 @@
       '<th data-sort="implied_value_usd" class="num">Implied value</th>' +
       '<th data-sort="tvl_usd" class="num">TVL</th>' +
       
-      '<th data-sort="fee_30d_usd" class="num">Fees 30d (est.)</th>' +
+       +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
       html += '<tr class="row" data-slug="' + r.slug + '">' +
@@ -52,7 +52,7 @@
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
         
-        '<td class="num">' + usd(r.fee_30d_usd) + '</td>' +
+         +
         '</tr>';
     });
     html += '</tbody></table>';
