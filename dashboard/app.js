@@ -88,6 +88,12 @@
       ' · heaviest categories: ' + s.heavy.join(', ') + '</p></section>';
   }
 
+  function headCell(key, label, cls) {
+    var mark = state.sort === key ? (state.dir === 1 ? ' \u25B2' : ' \u25BC') : '';
+    var aria = state.sort === key ? (state.dir === 1 ? 'ascending' : 'descending') : 'none';
+    return '<th data-sort="' + key + '"' + (cls ? ' class="' + cls + '"' : '') + ' aria-sort="' + aria + '">' + label + esc(mark) + '</th>';
+  }
+
   function render() {
     var rows = visible();
     var html = briefHtml() +
@@ -101,10 +107,9 @@
       '<option value="trading"' + (state.stage === 'trading' ? ' selected' : '') + '>Trading only</option>' +
       '</select></div>' +
       '<table><thead><tr>' +
-      '<th data-sort="rank">#</th><th data-sort="name">Protocol</th>' +
-      '<th data-sort="category">Category</th><th data-sort="stage">Stage</th><th data-sort="chains">Chains</th>' +
-      '<th data-sort="implied_value_usd" class="num">Implied value</th>' +
-      '<th data-sort="tvl_usd" class="num">TVL</th>' +
+      headCell('rank', '#') + headCell('name', 'Protocol') +
+      headCell('category', 'Category') + headCell('stage', 'Stage') + headCell('chains', 'Chains') +
+      headCell('implied_value_usd', 'Implied value', 'num') + headCell('tvl_usd', 'TVL', 'num') +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
       html += '<tr class="row" data-slug="' + esc(r.slug) + '">' +
@@ -117,12 +122,15 @@
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
         '</tr>';
     });
+    if (!rows.length) html += '<tr><td colspan="7" class="empty">No protocol matches these filters. <button id="clr" type="button">Clear filters</button></td></tr>';
     html += '</tbody></table>';
     app.innerHTML = html;
     app.removeAttribute('aria-busy');
     document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; render(); });
     document.getElementById('cat').addEventListener('change', function (e) { state.category = e.target.value; render(); });
     document.getElementById('stage').addEventListener('change', function (e) { state.stage = e.target.value; render(); });
+    var clr = document.getElementById('clr');
+    if (clr) clr.addEventListener('click', function () { state.q = ''; state.category = 'all'; state.stage = 'all'; render(); });
     Array.prototype.forEach.call(document.querySelectorAll('th[data-sort]'), function (th) {
       th.addEventListener('click', function () {
         var key = th.getAttribute('data-sort');
