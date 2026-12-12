@@ -7,6 +7,12 @@
   var state = { q: '', category: 'all', sort: 'rank', dir: 1, selected: null };
 
   modelEl.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
+  var legend = document.getElementById('legend');
+  if (legend) {
+    var nW = DATA.rows.filter(function (r) { return r.stage === 'pre-token'; }).length;
+    var nT = DATA.rows.filter(function (r) { return r.stage === 'trading'; }).length;
+    legend.textContent = 'Stage: pre-token (' + nW + ') = on the snapshot watchlist, token not issued yet · trading (' + nT + ') = snapshot carries a market cap · no record = snapshot has neither, so the value is TVL-led only';
+  }
 
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')

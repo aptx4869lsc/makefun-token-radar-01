@@ -145,7 +145,7 @@ function canonicalRows(snapshot: any): any[] {
       momentum: Number((chg * 100).toFixed(2)),
       fee_30d_usd: Math.max(0, Math.round(tvl * 0.0006 * (1 + chg))),
       emissions: Math.max(0, Math.round(tvl * 0.004)),
-      stage: wset[it.slug] ? 'pre-token' : (Number(it.p && it.p.mcap_usd) > 0 ? 'trading' : 'untracked'),
+      stage: wset[it.slug] ? 'pre-token' : (Number(it.p && it.p.mcap_usd) > 0 ? 'trading' : 'no record'),
       value_parts: (it as any).parts || null,
       farm_steps: farmPlanOf(it.p, v, rows.length + 1),
     });

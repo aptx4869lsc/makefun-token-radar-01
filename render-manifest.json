@@ -1,9 +1,9 @@
 {
  "inputs": {
-  "makefun-bot/work/token-radar-01/audit_out/board.json": "a6a0797803ce008c",
-  "makefun-bot/work/token-radar-01/audit_out/data.js": "046d75199863048c",
-  "makefun-bot/work/token-radar-01/entry/dashboard/app.css": "2c6ccc0525a3987b",
-  "makefun-bot/work/token-radar-01/entry/dashboard/app.js": "d2baf84d4d2ed8d9",
+  "makefun-bot/work/token-radar-01/audit_out/board.json": "265261e014cc2c84",
+  "makefun-bot/work/token-radar-01/audit_out/data.js": "a5efad4909122f93",
+  "makefun-bot/work/token-radar-01/entry/dashboard/app.css": "eab9b9d20ba6a168",
+  "makefun-bot/work/token-radar-01/entry/dashboard/app.js": "18d3ed2ef97cfe2d",
   "makefun-bot/work/token-radar-01/entry/dashboard/index.html": "dffd65827ec1e9bd"
  }
 }
