@@ -128,7 +128,8 @@
 
       ' · Implied/TVL: ' + (r.tvl_usd ? (r.implied_value_usd / r.tvl_usd).toFixed(2) + '×' : '—') + '</p>' +
       '<p>Emissions: ' + (typeof r.emissions === "number" ? r.emissions.toLocaleString("en-US") : r.emissions) + '</p>' +
-            (r.value_parts ? '<h3>How this value was built</h3><p class="deriv">TVL ' + usd(r.value_parts.tvl) +
+            (r.value_parts ? '<h3>How this value was built</h3><p class="deriv">Base ' + usd(r.value_parts.base || r.value_parts.tvl) +
+        (r.value_parts.base && r.value_parts.base !== r.value_parts.tvl ? ' (TVL floored up)' : ' (TVL)') +
         ' × category ' + r.value_parts.cat_mult + ' (' + esc(r.value_parts.category) + ') × momentum ' + r.value_parts.mo_mult +
         ' (7d ' + r.value_parts.chg_pct + '%) × maturity ' + r.value_parts.age_mult + ' (' + r.value_parts.age_months +
         ' months) × chain spread ' + r.value_parts.chain_mult + ' (' + r.value_parts.chains + ' chains) × mcap guard ' +

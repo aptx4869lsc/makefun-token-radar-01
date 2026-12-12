@@ -52,13 +52,15 @@ function valueOf(p: any, floor: number): { value: number; parts: any } {
   const maturity = 1 + Math.min(0.5, Math.max(-0.2, (24 - age) / 40));
   const spread = 1 + Math.min(0.15, Math.max(0, chains - 1) * 0.03);
   const mcapCap = mcap > 0 ? Math.min(1, (mcap / Math.max(tvl, 1)) / 2.5) + 0.4 : 1;
-  const raw = Math.max(tvl, floor * 0.6) * mult * momentum * maturity * spread * mcapCap;
+  const base = Math.max(tvl, floor * 0.6);
+  const raw = base * mult * momentum * maturity * spread * mcapCap;
   const ceiling = Math.min(mcap > 0 ? mcap * 0.35 : 1e14, tvl > 0 ? tvl * 3 : 1e14);
   const capped = Math.min(raw, ceiling);
   const bounded = tvl > 0 ? Math.min(Math.max(capped, tvl * 0.1), tvl * 3) : capped;
   const value = Math.max(1, Math.min(1e14, Math.round(bounded)));
   const parts = {
     tvl: tvl,
+    base: Math.round(base),
     category: category || 'unclassified',
     cat_mult: Math.round(mult * 1000) / 1000,
     mo_mult: Math.round(momentum * 1000) / 1000,
