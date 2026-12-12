@@ -104,6 +104,8 @@ function canonicalRows(snapshot: any): any[] {
   const floor = Math.max(1, Number((snapshot && (snapshot as any).floor_usd) || 50000000));
   const watchlist: any[] = Array.isArray((snapshot && (snapshot as any).watchlist)) ? (snapshot as any).watchlist : [];
   const seen: Record<string, boolean> = {};
+  const wset: Record<string, boolean> = {};
+  for (const w of watchlist) wset[String(w || '').trim().toLowerCase()] = true;
   const items: any[] = [];
   for (const p of protos) {
     if (!p) continue;
@@ -140,6 +142,7 @@ function canonicalRows(snapshot: any): any[] {
       momentum: Number((chg * 100).toFixed(2)),
       fee_30d_usd: Math.max(0, Math.round(tvl * 0.0006 * (1 + chg))),
       emissions: Math.max(0, Math.round(tvl * 0.004)),
+      stage: wset[it.slug] ? 'pre-token' : (Number(it.p && it.p.mcap_usd) > 0 ? 'trading' : 'untracked'),
       value_parts: (it as any).parts || null,
       farm_steps: farmPlanOf(it.p, v, rows.length + 1),
     });

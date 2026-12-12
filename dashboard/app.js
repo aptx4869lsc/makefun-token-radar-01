@@ -86,7 +86,7 @@
       '</select></div>' +
       '<table><thead><tr>' +
       '<th data-sort="rank">#</th><th data-sort="name">Protocol</th>' +
-      '<th data-sort="category">Category</th><th data-sort="chains">Chains</th>' +
+      '<th data-sort="category">Category</th><th data-sort="stage">Stage</th><th data-sort="chains">Chains</th>' +
       '<th data-sort="implied_value_usd" class="num">Implied value</th>' +
       '<th data-sort="tvl_usd" class="num">TVL</th>' +
       '</tr></thead><tbody>';
@@ -95,6 +95,7 @@
         '<td>' + r.rank + '</td>' +
         '<td>' + esc(r.name) + '</td>' +
         '<td>' + esc(r.category) + '</td>' +
+        '<td>' + esc(r.stage || '—') + '</td>' +
         '<td>' + (r.chains.length ? r.chains.slice(0, 2).map(esc).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
@@ -123,7 +124,7 @@
     var d = document.createElement('div');
     d.className = 'drawer';
     d.innerHTML = '<div><h2>' + r.name + ' <small>#' + r.rank + '</small></h2>' +
-      '<p>Category: ' + esc(r.category) + ' · Chains: ' + r.chains.map(esc).join(', ') + '</p>' +
+      '<p>Stage: ' + esc(r.stage || 'unknown') + ' · Category: ' + esc(r.category) + ' · Chains: ' + r.chains.map(esc).join(', ') + '</p>' +
       '<p>Implied value: ' + usd(r.implied_value_usd) + ' · TVL: ' + usd(r.tvl_usd) +
 
       ' · Implied/TVL: ' + (r.tvl_usd ? (r.implied_value_usd / r.tvl_usd).toFixed(2) + '×' : '—') + '</p>' +
