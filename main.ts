@@ -77,6 +77,7 @@ function farmPlanOf(p: any, value: number, rank: number): string[] {
 }
 
 
+
 function canonicalRows(snapshot: any): any[] {
   const protos: any[] = Array.isArray((snapshot && (snapshot as any).protocols)) ? (snapshot as any).protocols : [];
   const floor = Math.max(1, Number((snapshot && (snapshot as any).floor_usd) || 50000000));

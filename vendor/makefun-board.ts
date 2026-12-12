@@ -10,60 +10,64 @@
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
-
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; screenshots?: { max: number; max_bytes: number }; dashboard?: { max_files: number; max_bytes: number } }
-
-function isFile(path: string): boolean {
-  try { return statSync(path).isFile(); } catch { return false; }
+export interface DossierCaps {
+  text_max_bytes: number;
+  screenshots?: { max: number; max_bytes: number };
+  dashboard?: { max_files: number; max_bytes: number };
 }
 
-function readText(path: string): string {
-  try { return readFileSync(path, 'utf8'); } catch { return ''; }
+export interface Dossier {
+  schema: 'makefun/dossier/v1';
+  dashboard: { files: string[]; bytes: number };
+  screenshots: { files: string[]; bytes: number };
+  text: { bytes: number; sha256: string };
 }
 
-function walk(dir: string, out: string[] = []): string[] {
-  let names: string[] = [];
-  try { names = readdirSync(dir); } catch { return out; }
-  for (const name of names) {
+function sha256Hex(input: string): string {
+  const bytes = Buffer.from(input, 'utf8');
+  // Node 22 exposes the WebCrypto digest as a promise; use the sync hash to keep the file erasable.
+  // The platform's Node 22 has node:crypto createHash; import lazily so this file stays dependency-free.
+  const { createHash } = require('node:crypto') as typeof import('node:crypto');
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function listFiles(dir: string, caps?: { max_files: number; max_bytes: number }): { files: string[]; bytes: number } {
+  const out: string[] = [];
+  let bytes = 0;
+  if (!existsSync(dir)) return { files: out, bytes };
+  for (const name of readdirSync(dir).sort()) {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
-    if (isFile(p)) out.push(p);
+    const st = statSync(p);
+    if (!st.isFile()) continue;
+    if (caps && out.length >= caps.max_files) break;
+    out.push(name);
+    bytes += st.size;
+    if (caps && bytes > caps.max_bytes) break;
   }
-  return out;
+  return { files: out, bytes };
 }
 
-function bytes(s: string): number { return Buffer.byteLength(s, 'utf8'); }
+import { existsSync } from 'node:fs';
 
-function sha(s: string): string {
-  return require('node:crypto').createHash('sha256').update(s, 'utf8').digest('hex');
-}
-
-export function buildDossier(dir: string, caps: Caps): string {
-  const files = walk(dir);
-  const screenshots = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
-  const dashboardFiles = files.filter((f) => !/\.(png|jpe?g|webp|gif)$/i.test(f));
-  const text = dashboardFiles.slice(0, 200).map((f) => readText(f)).join('\n');
-  const shots = screenshots.slice(0, caps.screenshots?.max ?? 4).map((f) => ({
-    name: f.slice(dir.length + 1),
-    bytes: statSync(f).size,
-    sha256: sha(readFileSync(f)),
-  }));
-  const dossier = {
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const dash = listFiles(join(dir, 'dashboard'), caps.dashboard);
+  const shots = listFiles(join(dir, 'screenshots'), caps.screenshots);
+  const parts: string[] = [];
+  for (const name of dash.files) parts.push(`--- dashboard/${name} ---\n${readFileSync(join(dir, 'dashboard', name), 'utf8')}`);
+  for (const name of shots.files) parts.push(`--- screenshots/${name} ---\n[image ${name}]`);
+  const text = parts.join('\n');
+  const truncated = Buffer.byteLength(text, 'utf8') > caps.text_max_bytes
+    ? Buffer.from(text, 'utf8').subarray(0, caps.text_max_bytes).toString('utf8')
+    : text;
+  const dossier: Dossier = {
     schema: 'makefun/dossier/v1',
-    dashboard: {
-      files: dashboardFiles.slice(0, caps.dashboard?.max_files ?? 400).map((f) => ({
-        name: f.slice(dir.length + 1),
-        bytes: statSync(f).size,
-        sha256: sha(readFileSync(f)),
-      })),
-      text_bytes: bytes(text),
-      text_sha256: sha(text),
-    },
+    dashboard: dash,
     screenshots: shots,
-    caps,
+    text: { bytes: Buffer.byteLength(truncated, 'utf8'), sha256: sha256Hex(truncated) },
   };
-  return JSON.stringify(dossier, null, 2);
+  return JSON.stringify(dossier);
 }

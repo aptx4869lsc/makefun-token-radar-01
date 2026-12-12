@@ -10,20 +10,20 @@
     n = Number(n) || 0;
     if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
-    return '$' + Math.round(n).toLocaleString('en-US');
+    if (Math.abs(n) >= 1e3) return '$' + (n / 1e3).toFixed(0) + 'K';
+    return '$' + n.toFixed(0);
   };
 
-  function esc(s) {
+  var esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
-  }
+  };
 
-  function categories() {
-    var seen = {};
-    rows.forEach(function (r) { seen[r.category] = true; });
-    return Object.keys(seen).sort();
-  }
+  var categories = ['all'];
+  rows.forEach(function (r) {
+    if (categories.indexOf(r.category) < 0) categories.push(r.category);
+  });
 
   function visible() {
     return rows.filter(function (r) {
@@ -37,57 +37,52 @@
   }
 
   function render() {
-    var cats = categories();
-    var list = visible();
-    var html = '';
-    html += '<h1>Token Radar</h1>';
-    html += '<p class="sub">Pre-token protocols ranked by implied value. ' + esc(DATA.model || '') + '</p>';
-    html += '<div class="panel"><div class="filters">';
-    html += '<input id="q" placeholder="Search name or slug" value="' + esc(state.q) + '">';
-    html += '<select id="cat"><option value="all">All categories</option>';
-    cats.forEach(function (c) { html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; });
-    html += '</select></div></div>';
-    html += '<div class="panel"><table><thead><tr>' +
-      '<th>Rank</th><th>Protocol</th><th>Category</th><th class="num">Implied value</th>' +
-      '<th class="num">TVL</th><th class="num">Momentum</th><th>Farm plan</th></tr></thead><tbody>';
-    list.forEach(function (r) {
-      var mom = Number(r.momentum || 0);
-      var plan = (r.farm_steps || r.farm || ['watch'])[0];
-      html += '<tr class="row" data-slug="' + esc(r.slug || r.id) + '">' +
-        '<td>' + r.rank + '</td>' +
-        '<td><strong>' + esc(r.name) + '</strong><div class="model">' + esc(r.slug || r.id) + '</div></td>' +
-        '<td><span class="tag">' + esc(r.category) + '</span></td>' +
-        '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
-        '<td class="num">' + usd(r.tvl_usd) + '</td>' +
-        '<td class="num ' + (mom >= 0 ? 'pos' : 'neg') + '">' + mom.toFixed(2) + '%</td>' +
-        '<td>' + esc(plan) + '</td></tr>';
-    });
-    html += '</tbody></table></div>';
-    if (state.selected) {
-      var r = rows.filter(function (x) { return (x.slug || x.id) === state.selected; })[0];
-      if (r) {
-        html += '<div class="panel"><h2>' + esc(r.name) + '</h2>';
-        html += '<dl>';
-        html += '<dt>Implied value</dt><dd>' + usd(r.implied_value_usd) + '</dd>';
-        html += '<dt>TVL</dt><dd>' + usd(r.tvl_usd) + '</dd>';
-        html += '<dt>Momentum</dt><dd>' + Number(r.momentum || 0).toFixed(2) + '%</dd>';
-        html += '<dt>Category</dt><dd>' + esc(r.category) + '</dd>';
-        html += '</dl>';
-        var steps = r.farm_steps || (r.farm ? [r.farm] : ['watch this one']);
-        html += '<ol class="steps">';
-        steps.forEach(function (s) { html += '<li>' + esc(s) + '</li>'; });
-        html += '</ol></div>';
+    var out = [];
+    out.push('<h1>Token launch radar</h1>');
+    out.push('<p class="sub">Pre-token protocols ranked by implied value. ' + rows.length + ' rows on the board.</p>');
+    out.push('<div class="model">Model: ' + esc(DATA.model) + '</div>');
+    out.push('<div class="controls">');
+    out.push('<input id="q" type="search" placeholder="Filter by name or slug" value="' + esc(state.q) + '">');
+    out.push('<select id="cat">' + categories.map(function (c) {
+      return '<option value="' + esc(c) + '"' + (c === state.category ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('') + '</select>');
+    out.push('</div>');
+    var v = visible();
+    if (!v.length) {
+      out.push('<div class="empty">No protocol matches this filter.</div>');
+    } else {
+      out.push('<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>Chains</th><th class="num">Implied value</th><th class="num">TVL</th><th class="num">7d</th><th class="num">Fees 30d</th></tr></thead><tbody>');
+      v.forEach(function (r) {
+        out.push('<tr class="row" data-slug="' + esc(r.slug) + '" aria-selected="false">' +
+          '<td class="num">' + r.rank + '</td>' +
+          '<td><strong>' + esc(r.name) + '</strong><br><small style="color:var(--muted)">' + esc(r.slug) + '</small></td>' +
+          '<td>' + esc(r.category) + '</td>' +
+          '<td>' + esc((r.chains || []).join(', ')) + '</td>' +
+          '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
+          '<td class="num">' + usd(r.tvl_usd) + '</td>' +
+          '<td class="num ' + (r.momentum >= 0 ? 'pos' : 'neg') + '">' + (r.momentum >= 0 ? '+' : '') + r.momentum.toFixed(2) + '%</td>' +
+          '<td class="num">' + usd(r.fee_30d_usd) + '</td>' +
+          '</tr>');
+      });
+      out.push('</tbody></table>');
+      if (state.selected) {
+        var r = rows.filter(function (x) { return x.slug === state.selected; })[0];
+        if (r) {
+          out.push('<div class="detail"><h2>' + esc(r.name) + ' — farm plan</h2>');
+          out.push('<ol>' + (r.farm_steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>');
+          out.push('</div>');
+        }
       }
     }
-    app.innerHTML = html;
+    app.innerHTML = out.join('');
     app.setAttribute('aria-busy', 'false');
     var q = document.getElementById('q');
     if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
     var cat = document.getElementById('cat');
     if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
-    Array.prototype.forEach.call(document.querySelectorAll('.row'), function (el) {
-      el.addEventListener('click', function () {
-        state.selected = el.getAttribute('data-slug');
+    Array.prototype.forEach.call(document.querySelectorAll('tr.row'), function (tr) {
+      tr.addEventListener('click', function () {
+        state.selected = tr.getAttribute('data-slug');
         render();
       });
     });
