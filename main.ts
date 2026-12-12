@@ -91,7 +91,7 @@ function canonicalRows(snapshot: any): any[] {
     items.push({ p: p, slug: slug, name: String((p as any).name || slug), value: valueOf(p, floor) });
   }
   for (const w of watchlist) {
-    const slug = String(w || '').trim().toLowerCase();
+    const slug = String(typeof w === 'string' ? w : (w && (w as any).slug) || (w && (w as any).name) || '').trim().toLowerCase();
     if (!slug || seen[slug]) continue;
     seen[slug] = true;
     items.push({ p: { slug: slug, name: slug, category: 'watchlist', tvl_usd: 0, change_7d: 0 }, slug: slug, name: slug, value: Math.max(1, Math.round(floor * 0.5)) });
