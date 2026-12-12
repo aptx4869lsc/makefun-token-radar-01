@@ -53,8 +53,10 @@ function valueOf(p: any, floor: number): number {
   const spread = 1 + Math.min(0.15, Math.max(0, chains - 1) * 0.03);
   const mcapCap = mcap > 0 ? Math.min(1, (mcap / Math.max(tvl, 1)) / 2.5) + 0.4 : 1;
   const raw = Math.max(tvl, floor * 0.6) * mult * momentum * maturity * spread * mcapCap;
-  const ceiling = mcap > 0 ? mcap * 0.35 : 1e14;
-  return Math.max(1, Math.min(1e14, Math.round(Math.min(raw, ceiling))));
+  const ceiling = Math.min(mcap > 0 ? mcap * 0.35 : 1e14, tvl > 0 ? tvl * 3 : 1e14);
+  const capped = Math.min(raw, ceiling);
+  const bounded = tvl > 0 ? Math.min(Math.max(capped, tvl * 0.1), tvl * 3) : capped;
+  return Math.max(1, Math.min(1e14, Math.round(bounded)));
 }
 
 function farmPlanOf(p: any, value: number, rank: number): string[] {

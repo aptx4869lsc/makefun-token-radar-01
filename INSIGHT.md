@@ -1,8 +1,8 @@
 # What this board says
 
-758 protocols, $189.3B of implied value in total. The top ten hold **49.3%** of it, so the list is a head-heavy curve, not a flat ranking.
+758 protocols, $193.2B of implied value in total. The top ten hold **48.3%** of it, so the list is a head-heavy curve, not a flat ranking.
 
-- Median protocol: **$19.4M** implied, versus **$29.9B** at the top.
+- Median protocol: **$20.1M** implied, versus **$29.9B** at the top.
 - **509 of 758** protocols are priced below their own TVL, which is where the 3x cap starts to bind.
 - Heaviest categories: Dexs, Liquid Staking, Lending.
 
