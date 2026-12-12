@@ -408,7 +408,7 @@ copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
 writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify({ rows: canonicalRows(snapshot), model: 'value = tvl x category multiple x momentum x listing-age x chain spread, capped by mcap' })};\n`);
-writeFileSync(join(out, 'data.js'), dataScript(radar));
+writeFileSync(join(out, 'data.js'), dataScript({ as_of: radar.as_of, model: radar.model, rows: canonicalRows(snapshot) }));
 
 
 const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS, image_name: IMAGE_NAME });

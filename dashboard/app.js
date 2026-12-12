@@ -8,7 +8,7 @@
 
   modelEl.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
 
-  var usd = function (n) { return '$' + Math.round(n).toLocaleString('en-US'); };
+  var usd = function (n) { return n == null || !isFinite(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); };
 
   function categories() {
     var seen = {};
@@ -41,17 +41,17 @@
       '<th data-sort="implied_value_usd" class="num">Implied value</th>' +
       '<th data-sort="tvl_usd" class="num">TVL</th>' +
       '<th data-sort="momentum" class="num">Momentum</th>' +
-      '<th data-sort="fee_30d_usd" class="num">Fees 30d</th>' +
+      '<th data-sort="fee_30d_usd" class="num">Fees 30d (est.)</th>' +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
       html += '<tr class="row" data-slug="' + r.slug + '">' +
         '<td>' + r.rank + '</td>' +
         '<td>' + r.name + '</td>' +
         '<td>' + r.category + '</td>' +
-        '<td>' + r.chains.length + '</td>' +
+        '<td>' + (r.chains.length ? r.chains.slice(0, 2).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
-        '<td class="num">' + (r.momentum >= 1 ? '+' : '') + (Math.round((r.momentum - 1) * 100)) + '%</td>' +
+        '<td class="num">' + (r.momentum >= 0 ? '+' : '') + (Math.round(r.momentum)) + '%</td>' +
         '<td class="num">' + usd(r.fee_30d_usd) + '</td>' +
         '</tr>';
     });
