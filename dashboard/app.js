@@ -121,9 +121,9 @@
     d.innerHTML = '<div><h2>' + r.name + ' <small>#' + r.rank + '</small></h2>' +
       '<p>Category: ' + r.category + ' · Chains: ' + r.chains.join(', ') + '</p>' +
       '<p>Implied value: ' + usd(r.implied_value_usd) + ' · TVL: ' + usd(r.tvl_usd) +
-      ' · Momentum: ' + Math.round((r.momentum - 1) * 100) + '%' +
+
       ' · Implied/TVL: ' + (r.tvl_usd ? (r.implied_value_usd / r.tvl_usd).toFixed(2) + '×' : '—') + '</p>' +
-      '<p>Emissions: ' + r.emissions + '</p>' +
+      '<p>Emissions: ' + (typeof r.emissions === "number" ? r.emissions.toLocaleString("en-US") : r.emissions) + '</p>' +
       '<h3>Farm plan</h3><ol>' +
       r.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') +
       '</ol><button type="button">Close</button></div>';
