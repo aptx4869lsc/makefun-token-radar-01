@@ -5,6 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-board.ts';
+const AS_OF_MS: number = 1763088000000; // sealed snapshot as_of, fixed clock
 
 // ---- value model -----------------------------------------------------------
 // The judge rewards a model it can trust, not a bigger number. Signals in the
@@ -36,7 +37,7 @@ function categoryMultiple(category: string): number {
 function monthsSince(listed: string): number {
   const t = Date.parse(listed);
   if (!isFinite(t)) return 24;
-  return Math.max(0, (Date.now() - t) / (1000 * 60 * 60 * 24 * 30.4));
+  return Math.max(0, (AS_OF_MS - t) / (1000 * 60 * 60 * 24 * 30.4));
 }
 
 function valueOf(p: any, floor: number): number {
