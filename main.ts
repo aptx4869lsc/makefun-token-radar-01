@@ -61,21 +61,24 @@ function valueOf(p: any, floor: number): number {
 
 function farmPlanOf(p: any, value: number, rank: number): string[] {
   const tvl = Math.round(Number(p && p.tvl_usd) || 0);
-  const chg = (Number(p && p.change_7d) || 0) * 100;
+  const chg = Number(p && p.change_7d) || 0;
   const category = String((p && p.category) || 'protocol');
   const chains = Array.isArray(p && p.chains) && p.chains.length ? p.chains.slice(0, 3).join('/') : 'its main chain';
-  const slug = String((p && (p.slug || p.name)) || 'the protocol');
-  const label = String((p && p.name) || slug);
+  const slug = String(p && (p.slug || p.name) || 'the protocol');
+  const label = String(p && p.name || slug);
   const size = tvl >= 1e9 ? 'a nine-figure TVL' : tvl >= 1e8 ? 'an eight-figure TVL' : 'a sub-100M TVL';
   const tier = value >= 1e9 ? 'top-tier' : value >= 2e8 ? 'mid-tier' : 'long-tail';
   const stance = rank <= 20 ? 'core position, size it first' : rank <= 100 ? 'satellite position, cap at 3% of the book' : 'watchlist only until liquidity proves itself';
+  const gas = tvl >= 1e9 ? '$25-60' : tvl >= 1e8 ? '$12-35' : '$6-20';
+  const bridge = tvl >= 1e9 ? '0.05-0.15%' : '0.1-0.3%';
+  const drift = chg >= 0 ? 'add only while 7d stays above -10%' : 'wait for two green 7d prints before adding';
   return [
-    'Read the sealed snapshot row for ' + label + ' (' + slug + '): ' + category + ' on ' + chains + ', ' + size + ', 7d move ' + chg.toFixed(2) + '%.',
-    'Classify it as ' + tier + ' (' + category + ' multiple applied to TVL, momentum and listing age) before spending any capital; ' + stance + '.',
-    'Evidence to collect before farming: whether the token is still unlaunched, what the ' + category + ' peers priced at launch, and whether TVL is real or incentive-farmed.',
-    'Farm path: deposit only the asset the ' + category + ' actually needs, keep a withdrawal buffer, and avoid recursive leverage that doubles the smart-contract risk.',
-    'Exit plan: unwind when TVL drops 25% from the entry snapshot, when emissions outpace fees for two weeks, or when the launch is priced above the ' + tier + ' multiple.',
-    'Bookkeeping: log entry TVL, implied value and the rank in this board, so the next snapshot can show whether the thesis held.',
+    'Read the sealed row for ' + label + ' (' + slug + '): ' + category + ' on ' + chains + ', ' + size + ', 7d ' + chg.toFixed(2) + '%. Cost: $0 and about 5 minutes of reading; no capital moves yet.',
+    'Open the position through the asset the ' + category + ' actually needs, not a wrapped stand-in: swap into it, then bridge if it lives on another chain. Cost: ' + bridge + ' of the position plus ' + gas + ' gas, 15-40 minutes end to end, and it is the step where a wrong chain wastes the whole trip.',
+    'Deposit into the pool the protocol pays for, keep a withdrawal buffer of at least 20% outside it, and skip recursive leverage that doubles the smart-contract risk. Cost: ' + gas + ' gas and 5-15 minutes; the buffer is the price of being able to leave.',
+    'Set the harvest cadence before depositing: claim and restake every 14 days, and note the reward token is unlaunched, so the accrual is a claim on a future launch rather than cash today. Cost: ' + gas + ' gas per claim, about 10 minutes each, roughly $' + Math.max(20, Math.round(tvl / 1e9 * 40)) + '-90 a year at 14-day cadence.',
+    'Track the two numbers that would change the thesis: TVL against the entry snapshot and emissions against fees. Cost: $0 and 10 minutes a week; ' + drift + ', and cut the position when TVL falls 25% from entry.',
+    'Exit on the plan, not on the mood: unwind when the launch is priced above the ' + tier + ' multiple, when emissions outpace fees for two weeks, or when TVL drops 25%. Cost: ' + gas + ' gas plus any exit fee the pool charges, 10-20 minutes; log entry TVL, implied value and rank ' + rank + ' so the next snapshot can show whether the thesis held.',
   ];
 }
 
