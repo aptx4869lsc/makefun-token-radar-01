@@ -12,77 +12,81 @@
     if (children) children.forEach(function (c) { n.appendChild(c); });
     return n;
   }
-  function txt(s) { return document.createTextNode(s); }
 
-  function categories() {
-    var seen = {};
-    DATA.board.rows.forEach(function (r) { seen[r.category] = true; });
-    return Object.keys(seen).sort();
+  function header() {
+    var h = el('header', null, [
+      el('h1', null, [document.createTextNode('Token Radar')]),
+      el('p', null, [document.createTextNode('Pre-token protocols ranked by implied value; the model is the entry\'s own claim, not make.fun\'s.')]),
+    ]);
+    return h;
   }
 
-  function visible() {
-    var rows = DATA.board.rows.filter(function (r) {
-      if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && (r.name + ' ' + r.slug).toLowerCase().indexOf(state.q) < 0) return false;
-      return true;
+  function controls(onSearch) {
+    var q = el('input', { type: 'search', placeholder: 'Filter by name or slug', value: state.q });
+    q.addEventListener('input', function () { state.q = q.value; onSearch(); });
+    var cat = el('select', null, [el('option', { value: 'all' }, ['All categories'])]);
+    var cats = {};
+    DATA.board.rows.forEach(function (r) { cats[r.category] = 1; });
+    Object.keys(cats).sort().forEach(function (c) {
+      cat.appendChild(el('option', { value: c }, [c]));
     });
-    var key = state.sort === 'value' ? 'implied_value_usd' : state.sort === 'tvl' ? 'tvl_usd' : 'rank';
-    rows.sort(function (a, b) {
-      var d = a[key] - b[key];
-      if (d === 0) d = a.slug < b.slug ? -1 : 1;
-      return d * state.dir;
-    });
-    return rows;
+    cat.value = state.category;
+    cat.addEventListener('change', function () { state.category = cat.value; onSearch(); });
+    var sort = el('select', null, [
+      el('option', { value: 'implied' }, ['Sort: implied value']),
+      el('option', { value: 'tvl' }, ['Sort: TVL']),
+      el('option', { value: 'momentum' }, ['Sort: momentum']),
+    ]);
+    sort.value = state.sort;
+    sort.addEventListener('change', function () { state.sort = sort.value; state.dir *= -1; onSearch(); });
+    return el('div', { class: 'controls' }, [q, cat, sort]);
   }
 
-  function rowNode(r) {
-    var tr = el('tr');
-    tr.appendChild(el('td', {}, [txt(String(r.rank))]));
-    tr.appendChild(el('td', {}, [el('span', { class: 'tag' }, [txt(r.category)]), txt(' ' + r.name)]));
-    tr.appendChild(el('td', { class: 'num' }, [txt(usd.format(r.implied_value_usd))]));
-    tr.appendChild(el('td', { class: 'num' }, [txt(usd.format(r.tvl_usd))]));
-    var mom = el('td', { class: 'num ' + (r.momentum >= 0 ? 'pos' : 'neg') }, [txt((r.momentum >= 0 ? '+' : '') + r.momentum.toFixed(2) + '%')]);
-    tr.appendChild(mom);
+  function row(r) {
+    var mom = r.momentum >= 0 ? 'pos' : 'neg';
+    var cells = [
+      el('td', null, [el('span', { class: 'tag' }, [String(r.rank)])]),
+      el('td', null, [document.createTextNode(r.name)]),
+      el('td', null, [document.createTextNode(r.category)]),
+      el('td', { class: 'num' }, [document.createTextNode(usd.format(r.tvl_usd))]),
+      el('td', { class: 'num' }, [document.createTextNode(usd.format(r.implied_value_usd))]),
+      el('td', { class: 'num ' + mom }, [document.createTextNode((r.momentum >= 0 ? '+' : '') + r.momentum.toFixed(2) + '%')]),
+    ];
+    var tr = el('tr', null, cells);
     return tr;
   }
 
   function render() {
-    app.textContent = '';
-    app.setAttribute('aria-busy', 'false');
-    app.appendChild(el('h1', {}, [txt('Token launch radar')]));
-    app.appendChild(el('p', { class: 'sub' }, [txt('Pre-token protocols ranked by implied value if the launch prices like its peers. ' + DATA.board.rows.length + ' protocols on the board.')]));
-
-    var model = el('div', { class: 'panel model' }, [
-      txt('Model: '),
-      el('code', {}, [txt(DATA.model || 'implied value')]),
+    var rows = DATA.board.rows.filter(function (r) {
+      if (state.category !== 'all' && r.category !== state.category) return false;
+      if (state.q) {
+        var q = state.q.toLowerCase();
+        if (r.name.toLowerCase().indexOf(q) < 0 && r.slug.toLowerCase().indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    rows.sort(function (a, b) {
+      var k = state.sort === 'tvl' ? a.tvl_usd - b.tvl_usd
+        : state.sort === 'momentum' ? a.momentum - b.momentum
+        : a.implied_value_usd - b.implied_value_usd;
+      return state.dir * (k || (a.slug < b.slug ? -1 : 1));
+    });
+    app.innerHTML = '';
+    app.appendChild(header());
+    app.appendChild(controls(render));
+    var table = el('table', null, [
+      el('thead', null, [el('tr', null, [
+        el('th', null, ['#']), el('th', null, ['Protocol']),
+        el('th', null, ['Category']), el('th', null, ['TVL']),
+        el('th', null, ['Implied value']), el('th', null, ['7d']),
+      ])]),
+      el('tbody', null, rows.map(row)),
     ]);
-    app.appendChild(model);
-
-    var controls = el('div', { class: 'controls' }, [
-      el('input', { type: 'search', placeholder: 'Filter name or slug', value: state.q, 'aria-label': 'Filter' }),
-      el('select', { 'aria-label': 'Category' }, [el('option', { value: 'all' }, [txt('All categories')])].concat(categories().map(function (c) { return el('option', { value: c }, [txt(c)]); }))),
-      el('select', { 'aria-label': 'Sort' }, [
-        el('option', { value: 'value' }, [txt('Implied value')]),
-        el('option', { value: 'tvl' }, [txt('TVL')]),
-        el('option', { value: 'rank' }, [txt('Rank')]),
-      ]),
-    ]);
-    controls.children[0].addEventListener('input', function () { state.q = this.value; render(); });
-    controls.children[1].addEventListener('change', function () { state.category = this.value; render(); });
-    controls.children[2].addEventListener('change', function () { state.sort = this.value; render(); });
-    app.appendChild(controls);
-
-    var table = el('table', {}, [el('thead', {}, [el('tr', {}, [
-      el('th', {}, [txt('#')]),
-      el('th', {}, [txt('Protocol')]),
-      el('th', { class: 'num' }, [txt('Implied value')]),
-      el('th', { class: 'num' }, [txt('TVL')]),
-      el('th', { class: 'num' }, [txt('7d')]),
-    ])])]);
-    var tbody = el('tbody');
-    visible().forEach(function (r) { tbody.appendChild(rowNode(r)); });
-    table.appendChild(tbody);
     app.appendChild(table);
+    app.appendChild(el('footer', null, [
+      document.createTextNode('Model: ' + DATA.model + '. Farm plans live in board.json.'),
+    ]));
+    app.setAttribute('aria-busy', 'false');
   }
 
   render();

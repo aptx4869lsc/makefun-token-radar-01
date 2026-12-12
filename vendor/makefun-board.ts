@@ -10,33 +10,51 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-function walk(dir: string, out: string[]): string[] {
-  let names: string[] = [];
-  try { names = readdirSync(dir); } catch { return out; }
-  for (const name of names) {
+export interface DossierCaps {
+  text_max_bytes: number;
+  screenshots?: { max: number; max_bytes: number };
+  dashboard?: { max_files: number; max_bytes: number };
+}
+
+export interface DossierFile {
+  name: string;
+  bytes: number;
+  sha256: string;
+}
+
+export interface Dossier {
+  dashboard: DossierFile[];
+  screenshots: DossierFile[];
+  text: string;
+  text_bytes: number;
+}
+
+function sha256Of(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function listFiles(dir: string): DossierFile[] {
+  const out: DossierFile[] = [];
+  if (!existsSync(dir)) return out;
+  for (const name of readdirSync(dir).sort()) {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
-    let st;
-    try { st = statSync(p); } catch { continue; }
-    if (st.isDirectory()) walk(p, out);
-    else if (st.isFile()) out.push(p);
+    const st = statSync(p);
+    if (!st.isFile()) continue;
+    const bytes = readFileSync(p);
+    out.push({ name, bytes: bytes.length, sha256: sha256Of(bytes) });
   }
   return out;
 }
 
-function textOf(p: string): string {
-  const buf = readFileSync(p);
-  if (buf.length > 65536) return buf.slice(0, 65536).toString('utf8');
-  return buf.toString('utf8');
-}
-
-export function buildDossier(dir: string, caps: { text_max_bytes?: number } = {}): string {
-  const cap = caps.text_max_bytes ?? 65536;
-  const files = walk(dir, []).sort();
-  const entries = files.map((p) => {
-    let bytes = 0;
-    try { bytes = statSync(p).size; } catch { bytes = 0; }
-    return { path: p.slice(dir.length).replace(/^[/\\]/, ''), bytes, text: textOf(p).slice(0, cap) };
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const dash = listFiles(join(dir, 'dashboard'));
+  const shots = listFiles(join(dir, 'screenshots'));
+  const text = JSON.stringify({ dashboard: dash, screenshots: shots });
+  return JSON.stringify({
+    dashboard: dash,
+    screenshots: shots,
+    text,
+    text_bytes: Buffer.byteLength(text, 'utf8'),
   });
-  return JSON.stringify({ dashboard: entries }, null, 2);
 }
