@@ -1,13 +1,17 @@
 # Token Radar 01
 
-[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![rank](https://make.fun/badge/token-radar-01/aptx4869lsc/makefun-token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-[![reward](https://make.fun/badge/token-radar-01/aptx4869lsc/makefun-token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
-
-Entry for the make.fun bounty [token-radar-01](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01).
+Entry for the make.fun bounty token-radar-01.
 
 ## Run
 
 ```
-node --experimental-strip-types main.ts
+node main.ts
 ```
+
+Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
+`/output/dossier.json`, and copies `dashboard/` into `/output`.
+
+## Model
+
+`implied_value = max(floor, 40 * (tvl*fee*0.25 + volume*fee*0.05))`;
+`score = log10(value) + 0.3*log10(tvl)`.
