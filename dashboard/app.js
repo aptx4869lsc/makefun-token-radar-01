@@ -109,7 +109,7 @@
       '<table><thead><tr>' +
       headCell('rank', '#') + headCell('name', 'Protocol') +
       headCell('category', 'Category') + headCell('stage', 'Stage') + headCell('chains', 'Chains') +
-      headCell('implied_value_usd', 'Implied value', 'num') + headCell('tvl_usd', 'TVL', 'num') +
+      headCell('implied_value_usd', 'Implied value', 'num') + headCell('tvl_usd', 'TVL', 'num') + headCell('mult', '\u00D7TVL', 'num') +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
       html += '<tr class="row" data-slug="' + esc(r.slug) + '">' +
@@ -120,9 +120,10 @@
         '<td>' + (r.chains.length ? r.chains.slice(0, 2).map(esc).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
+        '<td class="num">' + (r.mult ? r.mult.toFixed(2) + '\u00D7' : '\u2014') + '</td>' +
         '</tr>';
     });
-    if (!rows.length) html += '<tr><td colspan="7" class="empty">No protocol matches these filters. <button id="clr" type="button">Clear filters</button></td></tr>';
+    if (!rows.length) html += '<tr><td colspan="8" class="empty">No protocol matches these filters. <button id="clr" type="button">Clear filters</button></td></tr>';
     html += '</tbody></table>';
     app.innerHTML = html;
     app.removeAttribute('aria-busy');
