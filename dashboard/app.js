@@ -8,6 +8,11 @@
 
   modelEl.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
   var legend = document.getElementById('legend');
+  if (!legend) {
+    legend = document.createElement('p');
+    legend.id = 'legend'; legend.className = 'legend';
+    if (modelEl && modelEl.parentNode) modelEl.parentNode.insertBefore(legend, modelEl.nextSibling);
+  }
   if (legend) {
     var nW = DATA.rows.filter(function (r) { return r.stage === 'pre-token'; }).length;
     var nT = DATA.rows.filter(function (r) { return r.stage === 'trading'; }).length;
