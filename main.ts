@@ -36,7 +36,7 @@ function categoryMultiple(category: string): number {
 function monthsSince(listed: string): number {
   const t = Date.parse(listed);
   if (!isFinite(t)) return 24;
-  return Math.max(0, (Date.now() - t) / (1000 * 60 * 60 * 24 * 30.4));
+  return Math.max(0, (AS_OF_MS - t) / (1000 * 60 * 60 * 24 * 30.4));
 }
 
 function valueOf(p: any, floor: number): number {
@@ -142,6 +142,7 @@ if (!existsSync(inputFile)) {
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = JSON.parse(readFileSync(inputFile, 'utf8')) as any;
+const AS_OF_MS = Date.parse(String((snapshot && (snapshot as any).as_of) || '2026-11-14')) || 1750000000000;
 const protos: any[] = Array.isArray(snapshot.protocols) ? snapshot.protocols : [];
 const floor = Number(snapshot.floor_usd) || 50_000_000;
 
