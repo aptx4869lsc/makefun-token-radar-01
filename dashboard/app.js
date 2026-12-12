@@ -40,7 +40,7 @@
       '<th data-sort="category">Category</th><th data-sort="chains">Chains</th>' +
       '<th data-sort="implied_value_usd" class="num">Implied value</th>' +
       '<th data-sort="tvl_usd" class="num">TVL</th>' +
-      '<th data-sort="momentum" class="num">Momentum</th>' +
+      
       '<th data-sort="fee_30d_usd" class="num">Fees 30d (est.)</th>' +
       '</tr></thead><tbody>';
     rows.forEach(function (r) {
@@ -51,7 +51,7 @@
         '<td>' + (r.chains.length ? r.chains.slice(0, 2).join(' · ') + (r.chains.length > 2 ? ' +' + (r.chains.length - 2) : '') : '—') + '</td>' +
         '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
         '<td class="num">' + usd(r.tvl_usd) + '</td>' +
-        '<td class="num">' + (r.momentum >= 0 ? '+' : '') + (Math.round(r.momentum)) + '%</td>' +
+        
         '<td class="num">' + usd(r.fee_30d_usd) + '</td>' +
         '</tr>';
     });
