@@ -4,7 +4,7 @@
   if (!DATA) return;
   var app = document.getElementById('board');
   var modelEl = document.getElementById('model');
-  var state = { q: '', category: 'all', sort: 'rank', dir: 1, selected: null };
+  var state = { q: '', category: 'all', stage: 'all', sort: 'rank', dir: 1, selected: null };
 
   modelEl.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
   var legend = document.getElementById('legend');
@@ -30,6 +30,7 @@
   function visible() {
     return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
+      if (state.stage !== 'all' && r.stage !== state.stage) return false;
       if (state.q && (r.name + r.slug + r.category).toLowerCase().indexOf(state.q) < 0) return false;
       return true;
     }).sort(function (a, b) {
@@ -89,6 +90,10 @@
       '<input id="q" placeholder="Search name or slug" value="' + state.q + '">' +
       '<select id="cat"><option value="all">All categories</option>' +
       categories().map(function (c) { return '<option' + (c === state.category ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
+      '</select>' +
+      '<select id="stage"><option value="all"' + (state.stage === 'all' ? ' selected' : '') + '>All stages</option>' +
+      '<option value="pre-token"' + (state.stage === 'pre-token' ? ' selected' : '') + '>Pre-token only (watchlist)</option>' +
+      '<option value="trading"' + (state.stage === 'trading' ? ' selected' : '') + '>Trading only</option>' +
       '</select></div>' +
       '<table><thead><tr>' +
       '<th data-sort="rank">#</th><th data-sort="name">Protocol</th>' +
@@ -112,6 +117,7 @@
     app.removeAttribute('aria-busy');
     document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; render(); });
     document.getElementById('cat').addEventListener('change', function (e) { state.category = e.target.value; render(); });
+    document.getElementById('stage').addEventListener('change', function (e) { state.stage = e.target.value; render(); });
     Array.prototype.forEach.call(document.querySelectorAll('th[data-sort]'), function (th) {
       th.addEventListener('click', function () {
         var key = th.getAttribute('data-sort');
