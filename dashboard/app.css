@@ -22,3 +22,9 @@ tr.row td:first-child{color:var(--accent);font-weight:600}
 .drawer ol{padding-left:1.1rem}
 .drawer li{margin-bottom:.4rem}
 .loading{color:var(--muted)}
+
+.brief{display:flex;gap:.9rem;align-items:center;margin:.55rem 0 .1rem;padding:.5rem .75rem;background:var(--surface);border-radius:var(--rp);box-shadow:0 1px 2px rgba(17,26,32,.08)}
+.brief p{margin:0;color:var(--muted);font-size:.72rem}
+.brief b{color:var(--ink)}
+.bars{display:flex;gap:3px;align-items:flex-end;height:44px;flex:0 0 auto}
+.bars i{display:block;width:9px;background:var(--accent);opacity:.75;border-radius:2px}

@@ -4,11 +4,12 @@
   if (!DATA) return;
   var app = document.getElementById('board');
   var modelEl = document.getElementById('model');
-  var state = { q: '', category: 'all', sort: 'implied', dir: -1, selected: null };
+  var state = { q: '', category: 'all', sort: 'rank', dir: 1, selected: null };
 
   modelEl.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
 
   var usd = function (n) { return n == null || !isFinite(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); };
+  var pct = function (x) { return (x * 100).toFixed(1) + '%'; };
 
   function categories() {
     var seen = {};
@@ -23,14 +24,58 @@
       return true;
     }).sort(function (a, b) {
       var av = a[state.sort], bv = b[state.sort];
-      if (typeof av === 'string') return state.dir * av.localeCompare(bv);
-      return state.dir * (av - bv);
+      if (typeof av === 'string') return state.dir * String(av).localeCompare(String(bv));
+      return state.dir * ((av || 0) - (bv || 0));
     });
+  }
+
+  function stats(list) {
+    var vals = list.map(function (r) { return r.implied_value_usd; }).sort(function (a, b) { return b - a; });
+    var total = vals.reduce(function (s, v) { return s + v; }, 0);
+    var top10 = vals.slice(0, 10).reduce(function (s, v) { return s + v; }, 0);
+    var med = vals.length ? vals[Math.floor(vals.length / 2)] : 0;
+    var below = list.filter(function (r) { return r.implied_value_usd < r.tvl_usd; }).length;
+    var cats = {};
+    list.forEach(function (r) { cats[r.category] = (cats[r.category] || 0) + 1; });
+    var heavy = Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; }).slice(0, 3);
+    var out = { n: vals.length, total: total, top10: top10, med: med, below: below, heavy: heavy };
+    out.share = total ? top10 / total : 0;
+    out.min = vals.length ? vals[vals.length - 1] : 0;
+    out.max = vals.length ? vals[0] : 0;
+    return out;
+  }
+
+  function bars(list) {
+    var s = list.length ? stats(list) : null;
+    if (!s || !s.max) return '';
+    var bins = [], i, logMin, logMax, k, B = 14;
+    logMin = Math.log10(Math.max(1, s.min));
+    logMax = Math.log10(Math.max(10, s.max));
+    for (i = 0; i < B; i++) bins.push(0);
+    list.forEach(function (r) {
+      var x = Math.log10(Math.max(1, r.implied_value_usd));
+      k = Math.min(B - 1, Math.max(0, Math.floor((x - logMin) / (logMax - logMin || 1) * B)));
+      bins[k]++;
+    });
+    var peak = Math.max.apply(null, bins) || 1;
+    return '<div class="bars" title="log10 distribution of implied value, low → high">' +
+      bins.map(function (c) {
+        return '<i style="height:' + Math.max(3, Math.round(Math.sqrt(c / peak) * 40)) + 'px"></i>';
+      }).join('') + '</div>';
+  }
+
+  function briefHtml() {
+    var s = stats(DATA.rows);
+    return '<section class="brief">' + bars(DATA.rows) +
+      '<p><b>' + s.n + '</b> protocols · top 10 hold <b>' + pct(s.share) + '</b> of ' + usd(s.total) +
+      ' implied · median <b>' + usd(s.med) + '</b> · <b>' + s.below + '</b> priced under their own TVL' +
+      ' · heaviest categories: ' + s.heavy.join(', ') + '</p></section>';
   }
 
   function render() {
     var rows = visible();
-    var html = '<div class="filters">' +
+    var html = briefHtml() +
+      '<div class="filters">' +
       '<input id="q" placeholder="Search name or slug" value="' + state.q + '">' +
       '<select id="cat"><option value="all">All categories</option>' +
       categories().map(function (c) { return '<option' + (c === state.category ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
@@ -76,7 +121,8 @@
     d.innerHTML = '<div><h2>' + r.name + ' <small>#' + r.rank + '</small></h2>' +
       '<p>Category: ' + r.category + ' · Chains: ' + r.chains.join(', ') + '</p>' +
       '<p>Implied value: ' + usd(r.implied_value_usd) + ' · TVL: ' + usd(r.tvl_usd) +
-      ' · Momentum: ' + Math.round((r.momentum - 1) * 100) + '% · Fees 30d: ' + usd(r.fee_30d_usd) + '</p>' +
+      ' · Momentum: ' + Math.round((r.momentum - 1) * 100) + '%' +
+      ' · Implied/TVL: ' + (r.tvl_usd ? (r.implied_value_usd / r.tvl_usd).toFixed(2) + '×' : '—') + '</p>' +
       '<p>Emissions: ' + r.emissions + '</p>' +
       '<h3>Farm plan</h3><ol>' +
       r.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') +
