@@ -10,13 +10,22 @@
     n = Number(n) || 0;
     if (Math.abs(n) >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B';
     if (Math.abs(n) >= 1e6) return '$' + (n / 1e6).toFixed(1) + 'M';
-    if (Math.abs(n) >= 1e3) return '$' + (n / 1e3).toFixed(0) + 'K';
     return '$' + n.toFixed(0);
   };
 
-  var categories = rows.map(function (r) { return r.category; }).filter(function (v, i, a) { return a.indexOf(v) === i; });
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
 
-  function visible() {
+  function categories() {
+    var seen = {};
+    rows.forEach(function (r) { seen[r.category] = true; });
+    return Object.keys(seen).sort();
+  }
+
+  function filtered() {
     return rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
       if (state.q && (r.name + ' ' + r.slug).toLowerCase().indexOf(state.q) < 0) return false;
@@ -24,64 +33,33 @@
     });
   }
 
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-
   function render() {
-    var out = '';
-    out += '<h1>Token Radar</h1>';
-    out += '<p class="model">' + esc(DATA.model || '') + '</p>';
-    out += '<div class="panel">';
-    out += '<h2>Filter the board</h2>';
-    out += '<input id="q" placeholder="Search name or slug" value="' + esc(state.q) + '">';
-    out += '<select id="cat">';
-    out += '<option value="all">All categories</option>';
-    categories.forEach(function (c) {
-      out += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
-    });
-    out += '</select>';
-    out += '</div>';
-
-    var sel = visible().filter(function (r) { return state.selected === r.slug; })[0];
-    if (sel) {
-      out += '<div class="panel"><h2>Farm plan: ' + esc(sel.name) + '</h2>';
-      out += '<ol class="steps">';
-      (sel.farm_steps || []).forEach(function (s) { out += '<li>' + esc(s) + '</li>'; });
-      out += '</ol></div>';
-    }
-
-    out += '<div class="panel"><table><thead><tr>';
-    out += '<th>#</th><th>Protocol</th><th>Category</th><th>Implied value</th><th>TVL</th><th>7d</th>';
-    out += '</tr></thead><tbody>';
-    visible().forEach(function (r) {
+    var out = [];
+    out.push('<header><h1>Token Radar</h1><p class="sub">Pre-token protocols ranked by implied value. ' + esc(DATA.model || '') + '</p></header>');
+    out.push('<div class="controls"><input id="q" placeholder="Search name or slug" value="' + esc(state.q) + '"><select id="cat"><option value="all">All categories</option>' +
+      categories().map(function (c) { return '<option' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
+      '</select></div>');
+    var f = filtered();
+    out.push('<table><thead><tr><th>#</th><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Implied value</th><th class="num">7d</th><th>Plan</th></tr></thead><tbody>');
+    f.forEach(function (r) {
       var cls = r.momentum >= 0 ? 'pos' : 'neg';
-      out += '<tr data-slug="' + esc(r.slug) + '">';
-      out += '<td>' + r.rank + '</td>';
-      out += '<td><strong>' + esc(r.name) + '</strong></td>';
-      out += '<td class="muted">' + esc(r.category) + '</td>';
-      out += '<td>' + usd(r.implied_value_usd) + '</td>';
-      out += '<td>' + usd(r.tvl_usd) + '</td>';
-      out += '<td class="' + cls + '">' + (r.momentum >= 0 ? '+' : '') + r.momentum.toFixed(2) + '%</td>';
-      out += '</tr>';
+      out.push('<tr data-slug="' + esc(r.slug) + '"><td>' + r.rank + '</td><td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td><td>' + esc(r.category) + '</td><td class="num">' + usd(r.tvl_usd) + '</td><td class="num">' + usd(r.implied_value_usd) + '</td><td class="num ' + cls + '">' + (r.momentum >= 0 ? '+' : '') + r.momentum.toFixed(2) + '%</td><td>' + (r.farm_steps && r.farm_steps[0] ? esc(r.farm_steps[0]) : '') + '</td></tr>');
     });
-    out += '</tbody></table></div>';
-
-    app.innerHTML = out;
+    out.push('</tbody></table>');
+    if (state.selected) {
+      var r = rows.filter(function (x) { return x.slug === state.selected; })[0];
+      if (r) {
+        out.push('<section class="panel"><h2>' + esc(r.name) + ' — farm plan</h2><ol class="farm">' +
+          (r.farm_steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol></section>');
+      }
+    }
+    out.push('<footer>Implied value is the entry\'s own claim, not make.fun\'s. No token launch is predicted here.</footer>');
+    app.innerHTML = out.join('');
     app.setAttribute('aria-busy', 'false');
-    document.getElementById('q').addEventListener('input', function (e) {
-      state.q = e.target.value; render();
-    });
-    document.getElementById('cat').addEventListener('change', function (e) {
-      state.category = e.target.value; render();
-    });
-    Array.prototype.forEach.call(app.querySelectorAll('tr[data-slug]'), function (tr) {
-      tr.addEventListener('click', function () {
-        state.selected = tr.getAttribute('data-slug');
-        render();
-      });
+    document.getElementById('q').addEventListener('input', function (e) { state.q = e.target.value; render(); });
+    document.getElementById('cat').addEventListener('change', function (e) { state.category = e.target.value; render(); });
+    Array.prototype.forEach.call(app.querySelectorAll('tbody tr'), function (tr) {
+      tr.addEventListener('click', function () { state.selected = tr.getAttribute('data-slug'); render(); });
     });
   }
 

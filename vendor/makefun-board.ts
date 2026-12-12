@@ -13,15 +13,21 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-function readText(p: string): string {
-  try {
-    return readFileSync(p, 'utf8');
-  } catch {
-    return '';
-  }
+export interface DossierCaps {
+  text_max_bytes: number;
+  screenshots?: { max: number; max_bytes: number };
+  dashboard?: { max_files: number; max_bytes: number };
+}
+
+export interface Dossier {
+  schema: 'makefun/dossier/v1';
+  dashboard: { files: string[]; bytes: number };
+  screenshots: { files: string[]; bytes: number };
+  text: { bytes: number; sha256: string };
 }
 
 function walk(dir: string, out: string[]): string[] {
+  if (!statSync(dir).isDirectory()) return out;
   for (const name of readdirSync(dir)) {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
@@ -31,36 +37,33 @@ function walk(dir: string, out: string[]): string[] {
   return out;
 }
 
-export function buildDossier(dir: string, caps: { text_max_bytes?: number; screenshots?: { max?: number; max_bytes?: number }; dashboard?: { max_files?: number; max_bytes?: number } }): string {
-  const textCap = caps.text_max_bytes ?? 65536;
-  const shots: string[] = [];
-  const files: string[] = [];
-  try {
-    for (const p of walk(join(dir, 'screenshots'), [])) {
-      if (shots.length >= (caps.screenshots?.max ?? 4)) break;
-      const b = statSync(p).size;
-      if (b > (caps.screenshots?.max_bytes ?? 524288)) continue;
-      shots.push(p);
-    }
-  } catch {}
-  try {
-    for (const p of walk(join(dir, 'dashboard'), [])) {
-      if (files.length >= (caps.dashboard?.max_files ?? 400)) break;
-      if (statSync(p).size > (caps.dashboard?.max_bytes ?? 4194304)) continue;
-      files.push(p);
-    }
-  } catch {}
-  const texts: Record<string, string> = {};
-  for (const p of files) {
-    if (p.endsWith('.html') || p.endsWith('.css') || p.endsWith('.js')) {
-      texts[p] = readText(p).slice(0, textCap);
-    }
-  }
-  const dossier = {
+function sha256Of(path: string): string {
+  const { createHash } = require('node:crypto') as typeof import('node:crypto');
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+function bytesOf(path: string): number {
+  return statSync(path).size;
+}
+
+function textOf(dir: string, caps: DossierCaps): { bytes: number; sha256: string } {
+  const files = walk(dir, []).filter((f) => f.endsWith('.html') || f.endsWith('.css') || f.endsWith('.js'));
+  let raw = '';
+  for (const f of files) raw += readFileSync(f, 'utf8');
+  const bytes = Buffer.byteLength(raw, 'utf8');
+  const capped = bytes > caps.text_max_bytes ? raw.slice(0, caps.text_max_bytes) : raw;
+  return { bytes: Buffer.byteLength(capped, 'utf8'), sha256: sha256Of(Buffer.from(capped, 'utf8')) };
+}
+
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const all = walk(dir, []);
+  const dash = all.filter((f) => !f.includes('screenshots'));
+  const shots = all.filter((f) => f.includes('screenshots'));
+  const dossier: Dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots: shots.map((p) => ({ path: p, bytes: statSync(p).size })),
-    dashboard_files: files.map((p) => ({ path: p, bytes: statSync(p).size })),
-    texts,
+    dashboard: { files: dash.map((f) => f.slice(dir.length + 1)), bytes: dash.reduce((a, f) => a + bytesOf(f), 0) },
+    screenshots: { files: shots.map((f) => f.slice(dir.length + 1)), bytes: shots.reduce((a, f) => a + bytesOf(f), 0) },
+    text: textOf(dir, caps),
   };
   return JSON.stringify(dossier);
 }
