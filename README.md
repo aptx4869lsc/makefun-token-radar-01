@@ -13,7 +13,5 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-`implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.
-
-Every term is a small function of fields the snapshot already carries, so a reader
-can check any row by hand.
+`implied = tvl x category multiple x momentum x freshness x chain spread`, capped
+at `3 x tvl`. The board is the entry’s own claim, not make.fun’s.

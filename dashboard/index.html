@@ -10,19 +10,38 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p id="model-line">Loading model…</p>
+  <p class="lede">Pre-token protocols ranked by the value a token would carry if the record stayed as it is.</p>
+  <p id="model-line" class="model"></p>
 </header>
-<main id="board">
-  <table id="rows">
-    <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>Chains</th><th>Implied</th><th>TVL</th><th>Momentum</th></tr></thead>
-    <tbody></tbody>
-  </table>
+<main>
+  <section id="board" aria-labelledby="board-title">
+    <h2 id="board-title">The board</h2>
+    <div class="table-wrap">
+      <table id="rows">
+        <thead>
+          <tr>
+            <th scope="col">#</th>
+            <th scope="col">Protocol</th>
+            <th scope="col">Category</th>
+            <th scope="col">Chains</th>
+            <th scope="col">Implied</th>
+            <th scope="col">TVL</th>
+            <th scope="col">Momentum</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="detail" aria-labelledby="detail-title">
+    <h2 id="detail-title">Detail</h2>
+    <p id="detail-name" class="detail-name">Select a row to see the farm plan.</p>
+    <ol id="farm"></ol>
+  </section>
 </main>
-<aside id="detail" hidden>
-  <h2 id="detail-name"></h2>
-  <p id="detail-meta"></p>
-  <ol id="farm"></ol>
-</aside>
+<footer>
+  <p>Implied value is the entry’s own claim: <code>tvl &times; category multiple &times; momentum &times; freshness &times; chain spread</code>, capped at <code>3 &times; tvl</code>.</p>
+</footer>
 <script src="data.js"></script>
 <script src="app.js"></script>
 </body>

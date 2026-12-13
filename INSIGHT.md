@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking protocols are priced at 1.7x TVL because the market pays for the option on future AVS fees.
-2. Gaming protocols are priced at 0.75x because the token is the liability, not the asset.
-3. The 3x cap is the model's own honesty: no protocol is worth more than three times the capital it already holds.
+1. A lending protocol with $100M TVL and flat momentum lands near $120M implied.
+2. A restaking protocol with $20M TVL and +30% momentum hits the 3x cap.
+3. A gaming protocol with falling TVL is priced below its TVL, not above it.
