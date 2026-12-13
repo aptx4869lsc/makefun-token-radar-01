@@ -10,21 +10,28 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p class="tag">Pre-token protocols, ranked by the value a token would carry if the record stayed as it is.</p>
+  <p id="model-line">Loading model…</p>
 </header>
 <main>
-  <section id="board" aria-label="Ranked board">
-    <table>
-      <thead>
-        <tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Implied</th><th>TVL</th><th>Momentum</th></tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </section>
-  <section id="detail" aria-label="Protocol detail">
+  <table id="board" summary="Pre-token protocols ranked by implied value">
+    <caption class="visually-hidden">Ranked board of pre-token protocols</caption>
+    <thead>
+      <tr>
+        <th scope="col">Rank</th>
+        <th scope="col">Protocol</th>
+        <th scope="col">Category</th>
+        <th scope="col">Chains</th>
+        <th scope="col">Implied value</th>
+        <th scope="col">TVL</th>
+        <th scope="col">Momentum</th>
+        <th scope="col">Fees 30d</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+  <section id="detail" aria-live="polite">
     <h2>Detail</h2>
-    <p id="model-line">The model: implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl.</p>
-    <ol id="farm-steps"></ol>
+    <p id="detail-body">Pick a row to see the model inputs and the farm plan.</p>
   </section>
 </main>
 <script src="data.js"></script>

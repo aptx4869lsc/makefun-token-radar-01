@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking protocols carry the highest multiple (1.7) because the record shows the most locked capital per category.
-2. Gaming protocols carry the lowest (0.75) because their TVL is the most volatile in the snapshot.
-3. The cap at 3 x TVL means a token cannot be worth more than three times the capital it already holds.
+1. Restaking rows sit near the cap: the model says the option is worth three times the TVL, no more.
+2. A Gaming protocol with falling TVL drops fast: the 0.75 multiple and negative momentum compound.
+3. A fresh Dex on three chains gets every bonus: 1.55 x 1.15 x 1.06 is the top of the range.

@@ -9,46 +9,44 @@
   var detail = document.getElementById('detail');
   var modelLine = document.getElementById('model-line');
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function fmtUsd(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
+  modelLine.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
+
+  function usdStr(v) {
+    if (v === null || v === undefined || !Number.isFinite(v)) return '—';
     return usd.format(v);
   }
 
-  function fmtPct(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return (v * 100).toFixed(1) + '%';
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
 
-  function render() {
-    var tbody = app.querySelector('tbody');
-    tbody.innerHTML = '';
-    DATA.rows.forEach(function (r) {
-      var tr = document.createElement('tr');
-      tr.innerHTML =
-        '<td>' + r.rank + '</td>' +
-        '<td>' + r.name + '</td>' +
-        '<td>' + r.category + '</td>' +
-        '<td>' + fmtUsd(r.implied_value_usd) + '</td>' +
-        '<td>' + fmtUsd(r.tvl_usd) + '</td>' +
-        '<td>' + fmtPct(r.momentum - 1) + '</td>';
-      tr.addEventListener('click', function () { show(r); });
-      tbody.appendChild(tr);
-    });
-    if (DATA.model && DATA.model.formula) {
-      modelLine.textContent = 'The model: ' + DATA.model.formula + '.';
-    }
-  }
+  var tbody = app.querySelector('tbody');
+  DATA.rows.forEach(function (r) {
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td>' + r.rank + '</td>' +
+      '<td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>' +
+      '<td>' + esc(r.category) + '</td>' +
+      '<td>' + esc((r.chains || []).join(', ')) + '</td>' +
+      '<td class="num">' + usdStr(r.implied_value_usd) + '</td>' +
+      '<td class="num">' + usdStr(r.tvl_usd) + '</td>' +
+      '<td class="num">' + pct.format(r.momentum - 1) + '</td>' +
+      '<td class="num">' + usdStr(r.fee_30d_usd) + '</td>';
+    tr.addEventListener('click', function () { show(r); });
+    tbody.appendChild(tr);
+  });
 
   function show(r) {
-    detail.querySelector('#farm-steps').innerHTML = '';
-    (r.farm_steps || []).forEach(function (s) {
-      var li = document.createElement('li');
-      li.textContent = s;
-      detail.querySelector('#farm-steps').appendChild(li);
-    });
-    detail.scrollIntoView({ behavior: 'smooth' });
+    var body = document.getElementById('detail-body');
+    var steps = (r.farm_steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
+    body.innerHTML =
+      '<strong>' + esc(r.name) + '</strong> · rank ' + r.rank + ' · implied ' + usdStr(r.implied_value_usd) +
+      '<br>TVL ' + usdStr(r.tvl_usd) + ' · momentum ' + pct.format(r.momentum - 1) +
+      '<br>Emissions ' + usdStr(r.emissions) +
+      '<ol>' + steps + '</ol>';
   }
-
-  render();
 })();
