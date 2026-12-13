@@ -14,39 +14,39 @@ function readText(p: string): string {
   }
 }
 
-function readImage(p: string): { bytes: number; sha256: string } | null {
+function readImage(p: string): { name: string; bytes: number } | null {
   try {
-    const buf = readFileSync(p);
-    return { bytes: buf.length, sha256: sha256(buf) };
+    const bytes = readFileSync(p);
+    return { name: p.split(/[\\/]/).pop() ?? p, bytes: bytes.length };
   } catch {
     return null;
   }
 }
 
-function sha256(buf: Buffer): string {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
-  return createHash('sha256').update(buf).digest('hex');
-}
-
-function walk(dir: string, out: string[]): string[] {
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+export function buildDossier(dir: string, caps: { text_max_bytes: number }): unknown {
+  const screenshots: { name: string; bytes: number }[] = [];
+  const shotsDir = join(dir, 'screenshots');
+  try {
+    for (const name of readdirSync(shotsDir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(shotsDir, name);
+      if (!statSync(p).isFile()) continue;
+      const img = readImage(p);
+      if (img) screenshots.push(img);
+    }
+  } catch {
+    // no screenshots directory is fine
   }
-  return out;
-}
 
-export function buildDossier(dir: string, caps: { text_max_bytes: number }): string {
-  const files = walk(dir, []);
-  const screenshots = files
-    .filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f))
-    .slice(0, caps ? 4 : 0)
-    .map((f) => ({ path: f, ...(readImage(f) ?? { bytes: 0, sha256: '' }) }));
-  const text = files
-    .filter((f) => /\.(html?|css|js|ts|json|md)$/i.test(f))
-    .map((f) => ({ path: f, bytes: Buffer.byteLength(readText(f)) }))
-    .filter((f) => f.bytes <= caps.text_max_bytes);
-  return JSON.stringify({ screenshots, text }, null, 2);
+  const page = readText(join(dir, 'dashboard', 'index.html'));
+  const css = readText(join(dir, 'dashboard', 'app.css'));
+  const js = readText(join(dir, 'dashboard', 'app.js'));
+  const text = [page, css, js].join('\n').slice(0, caps.text_max_bytes);
+
+  return {
+    schema: 'makefun/dossier/v1',
+    screenshots,
+    text,
+    text_bytes: Buffer.byteLength(text, 'utf8'),
+  };
 }
