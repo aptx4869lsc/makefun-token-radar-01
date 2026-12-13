@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking protocols carry the highest multiple (1.7) because their fee streams are the most token-like.
-2. Gaming protocols carry 0.75 because their TVL is often incentive-driven, not organic.
-3. The 3x cap stops a small TVL protocol from printing an absurd implied value on momentum alone.
+1. Restaking rows are capped at 3x TVL more often than Lending rows; if a Restaking row is not capped, its momentum must be above 1.76.
+2. A Gaming row with negative 7d momentum is worth less than its TVL; the board shows it.
+3. A protocol listed 400 days ago gets no freshness bonus; its implied value is TVL times the rest of the product.

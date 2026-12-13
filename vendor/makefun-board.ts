@@ -11,41 +11,57 @@ export interface DossierCaps {
   screenshots?: { max: number; max_bytes: number };
 }
 
-export interface Dossier {
-  schema: 'makefun/dossier/v1';
-  screenshots: { name: string; bytes: number }[];
-  text: string;
+function isImage(name: string): boolean {
+  return /\.(png|jpe?g|webp|gif)$/i.test(name);
 }
 
-function readText(file: string): string {
-  return readFileSync(file, 'utf8');
-}
-
-function walk(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) out.push(...walk(full));
-    else out.push(full);
-  }
-  return out;
-}
-
-export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const files = walk(dir);
-  const screenshots = files
-    .filter(f => /\.(png|jpe?g|webp|gif)$/i.test(f))
-    .map(f => ({ name: f, bytes: statSync(f).size }));
-  const text = files
-    .filter(f => /\.(html?|css|js|ts|json)$/i.test(f))
-    .map(f => `=== ${f} ===\n${readText(f)}`)
-    .join('\n');
-  const truncated = Buffer.byteLength(text, 'utf8') > caps.text_max_bytes;
-  const finalText = truncated ? Buffer.from(text, 'utf8').subarray(0, caps.text_max_bytes).toString('utf8') : text;
-  return {
-    schema: 'makefun/dossier/v1',
-    screenshots,
-    text: finalText,
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const screenshots: string[] = [];
+  const textParts: string[] = [];
+  const walk = (d: string, depth: number): void => {
+    if (depth > 3) return;
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(d);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      if (name.startsWith('.')) continue;
+      const full = join(d, name);
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) {
+        walk(full, depth + 1);
+        continue;
+      }
+      if (!st.isFile()) continue;
+      if (isImage(name)) {
+        if (screenshots.length < (caps.screenshots?.max ?? 4)) {
+          screenshots.push(name);
+        }
+        continue;
+      }
+      if (name.endsWith('.html') || name.endsWith('.css') || name.endsWith('.js')) {
+        try {
+          textParts.push(readFileSync(full, 'utf8'));
+        } catch {
+          // ignore unreadable files
+        }
+      }
+    }
   };
+  walk(dir, 0);
+  const text = textParts.join('\n');
+  const truncated = Buffer.byteLength(text, 'utf8') > caps.text_max_bytes
+    ? Buffer.from(text, 'utf8').subarray(0, caps.text_max_bytes).toString('utf8')
+    : text;
+  return JSON.stringify({
+    screenshots,
+    text: truncated,
+  });
 }

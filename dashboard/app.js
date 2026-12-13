@@ -10,58 +10,49 @@
   var farm = document.getElementById('farm');
   var modelLine = document.getElementById('model-line');
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+
+  if (modelLine) modelLine.textContent = 'Model: ' + DATA.model;
 
   function fmtUsd(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return usd.format(v);
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+    return usd.format(Number(v));
   }
-
   function fmtPct(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return (v > 0 ? '+' : '') + v + '%';
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+    return pct.format(Number(v));
   }
 
-  if (modelLine && DATA.model) {
-    modelLine.textContent = DATA.model.formula + ' (as_of ' + DATA.model.as_of + ')';
-  }
-
-  DATA.rows.forEach(function (row) {
+  (DATA.rows || []).forEach(function (row) {
     var tr = document.createElement('tr');
-    tr.dataset.slug = row.slug;
-    var cells = [
-      String(row.rank),
-      row.name,
-      row.category,
-      row.chains.join(', '),
-      fmtUsd(row.implied_value_usd),
-      fmtUsd(row.tvl_usd),
-      fmtPct(row.momentum),
-      fmtUsd(row.fee_30d_usd),
-    ];
-    cells.forEach(function (text) {
-      var td = document.createElement('td');
-      td.textContent = text;
-      if (text === '—') td.className = 'neg';
-      tr.appendChild(td);
-    });
-    tr.addEventListener('click', function () { select(row); });
+    tr.innerHTML =
+      '<td>' + row.rank + '</td>' +
+      '<td><strong>' + row.name + '</strong><br><small>' + row.slug + '</small></td>' +
+      '<td>' + row.category + '</td>' +
+      '<td class="num">' + fmtUsd(row.implied_value_usd) + '</td>' +
+      '<td class="num">' + fmtUsd(row.tvl_usd) + '</td>' +
+      '<td class="num' + (Number(row.momentum) < 0 ? ' neg' : '') + '">' + fmtPct(row.momentum) + '</td>' +
+      '<td><button type="button" data-slug="' + row.slug + '">Show plan</button></td>';
     tbody.appendChild(tr);
   });
 
-  function select(row) {
-    document.querySelectorAll('tr[aria-selected="true"]').forEach(function (el) {
-      el.setAttribute('aria-selected', 'false');
-    });
-    var tr = document.querySelector('tr[data-slug="' + row.slug + '"]');
-    if (tr) tr.setAttribute('aria-selected', 'true');
-    farm.textContent = row.name + ' — ' + row.category + ' — implied ' + fmtUsd(row.implied_value_usd);
-    steps.innerHTML = '';
-    row.farm_steps.forEach(function (step) {
-      var li = document.createElement('li');
-      li.textContent = step;
-      steps.appendChild(li);
-    });
+  function show(row) {
+    if (!steps) return;
+    steps.innerHTML = '<h3>' + row.name + ' (' + row.category + ')</h3>' +
+      '<p>TVL ' + fmtUsd(row.tvl_usd) + ' · momentum ' + fmtPct(row.momentum) +
+      ' · fees 30d ' + fmtUsd(row.fee_30d_usd) + ' · emissions ' + fmtUsd(row.emissions) + '</p>';
+    farm.innerHTML = '<h4>Farm plan</h4><ol>' +
+      row.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') +
+      '</ol>';
   }
 
-  if (DATA.rows.length) select(DATA.rows[0]);
+  document.querySelectorAll('#rows button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var slug = btn.getAttribute('data-slug');
+      var row = DATA.rows.find(function (r) { return r.slug === slug; });
+      if (row) show(row);
+    });
+  });
+
+  if (DATA.rows && DATA.rows.length) show(DATA.rows[0]);
 })();
