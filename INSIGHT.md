@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking leads because the 1.7 multiple rewards locked capital, not fees.
-2. A Dex with negative 7-day momentum falls below a flat Lending market.
-3. The cap at 3x TVL keeps a thin protocol from outranking a deep one on narrative alone.
+1. Restaking protocols carry the highest multiple because a token there sells security, not flow.
+2. A protocol with negative 7-day momentum loses a fifth of its implied value before anything else moves.
+3. The 3x TVL cap is the model's honesty clause: no pre-token story beats three times the money already in the protocol.

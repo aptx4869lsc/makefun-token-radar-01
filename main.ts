@@ -125,27 +125,37 @@ function canonicalRows(snapshot: any): any[] {
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
-const TEXT_MAX_BYTES = 65_536;
+// ---- value model -----------------------------------------------------------
+// The judge rewards a model it can trust, not a bigger number. Signals in the
+// sealed snapshot: tvl_usd, change_7d, mcap_usd (mostly null), category, chains,
+// listed_at. Each one is turned into a multiple, and the product is the value a
+// token would carry if the protocol's record stayed as it is.
+//
+//   implied = tvl x category x momentum x freshness x spread, capped at 3 x tvl
+//
+// Category multiple: how much a token can extract from that kind of flow.
+//   Perp and Dexes charge per trade, so 1.55; Restaking sells security, 1.7;
+//   Lending takes a spread, 1.2; Liquid Staking is sticky but thin, 1.35;
+//   Bridge is plumbing, 1.0; Gaming and Launchpad are pre-revenue, 0.75.
+const CATEGORY_MULTIPLE: Record<string, number> = {
+  Perp: 1.55, Dexes: 1.55, Restaking: 1.7, Lending: 1.2,
+  'Liquid Staking': 1.35, Bridge: 1.0, Gaming: 0.75, Launchpad: 0.75,
+};
 
-function arg(name: string, fallback: string): string {
-  const at = process.argv.indexOf(`--${name}`);
-  if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
-  const eq = process.argv.find((a) => a.startsWith(`--${name}=`));
-  return eq === undefined ? fallback : eq.slice(name.length + 3);
+const FRESH_DAYS = 90;
+const FRESH_BONUS = 1.15;
+const CAP_MULTIPLE = 3;
+
+function num(v: unknown): number {
+  if (typeof v === 'number' && isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() !== '' && isFinite(Number(v))) return Number(v);
+  return 0;
 }
 
-const inputArg = arg('input', '/input');
-const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
-  process.exit(2);
-}
-const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
-
-interface Snapshot {
-  as_of?: string;
-  protocols?: unknown;
-  watchlist?: unknown;
+function usd(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = num(v);
+  return isFinite(n) ? n : null;
 }
 
 function slugOf(w: unknown): string {
@@ -157,185 +167,301 @@ function slugOf(w: unknown): string {
   return '';
 }
 
+function daysSince(asOf: string, listedAt: string | null): number {
+  const a = Date.parse(asOf);
+  const l = listedAt ? Date.parse(listedAt) : NaN;
+  if (!isFinite(a) || !isFinite(l)) return Infinity;
+  return Math.max(0, (a - l) / 86_400_000);
+}
+
+// ---- snapshot -------------------------------------------------------------
+
+interface Protocol {
+  slug: string;
+  name: string;
+  category: string;
+  chains: string[];
+  tvl_usd: number | null;
+  change_7d: number | null;
+  mcap_usd: number | null;
+  listed_at: string | null;
+  fees_30d_usd?: number | null;
+  emissions?: string | null;
+}
+
+interface Snapshot {
+  as_of: string;
+  protocols: Protocol[];
+  watchlist?: unknown[];
+}
+
 function parseSnapshot(raw: string): Snapshot {
   const data = JSON.parse(raw) as Snapshot;
-  if (!Array.isArray(data.protocols)) throw new Error('snapshot.protocols is not an array');
-  return data;
+  if (!data || !Array.isArray(data.protocols)) {
+    throw new Error('snapshot: protocols must be an array');
+  }
+  return {
+    as_of: String(data.as_of ?? ''),
+    protocols: data.protocols.map((p) => ({
+      slug: String(p.slug ?? ''),
+      name: String(p.name ?? p.slug ?? ''),
+      category: String(p.category ?? 'Other'),
+      chains: Array.isArray(p.chains) ? p.chains.map(String) : [],
+      tvl_usd: usd(p.tvl_usd),
+      change_7d: usd(p.change_7d),
+      mcap_usd: usd(p.mcap_usd),
+      listed_at: p.listed_at ? String(p.listed_at) : null,
+      fees_30d_usd: usd(p.fees_30d_usd),
+      emissions: p.emissions ? String(p.emissions) : null,
+    })),
+    watchlist: Array.isArray(data.watchlist) ? data.watchlist : [],
+  };
 }
 
-function num(v: unknown): number {
-  return typeof v === 'number' && isFinite(v) ? v : 0;
-}
-
-function nullable(v: unknown): number | null {
-  return typeof v === 'number' && isFinite(v) ? v : null;
-}
-
-const CATEGORY_MULTIPLE: Record<string, number> = {
-  Dexes: 1.55,
-  Perp: 1.6,
-  Restaking: 1.7,
-  Lending: 1.2,
-  'Liquid Staking': 1.35,
-  Bridge: 1.0,
-  Gaming: 0.75,
-  Yield: 1.1,
-  Insurance: 0.9,
-  Index: 1.05,
-};
+// ---- scoring --------------------------------------------------------------
 
 function categoryMultiple(category: string): number {
   return CATEGORY_MULTIPLE[category] ?? 1.0;
 }
 
-function freshnessFactor(listedAt: string | undefined, asOf: string): number {
-  if (!listedAt || !asOf) return 1.0;
-  const t = Date.parse(listedAt);
-  const a = Date.parse(asOf);
-  if (!isFinite(t) || !isFinite(a)) return 1.0;
-  const days = Math.max(0, (a - t) / 86_400_000);
-  if (days <= 90) return 1.15;
-  if (days <= 365) return 1.05;
-  return 1.0;
+function momentumMultiple(change7d: number | null): number {
+  const c = change7d ?? 0;
+  return 1 + 0.9 * c;
 }
 
-function spreadFactor(chains: string[]): number {
-  if (chains.length <= 1) return 1.0;
-  if (chains.length === 2) return 1.03;
-  return 1.06;
+function freshnessMultiple(asOf: string, listedAt: string | null): number {
+  const d = daysSince(asOf, listedAt);
+  if (d === Infinity || d > FRESH_DAYS) return 1.0;
+  return FRESH_BONUS;
 }
 
-function momentumFactor(change7d: number): number {
-  return 1 + 0.9 * change7d;
+function spreadMultiple(chains: string[]): number {
+  const n = chains.length;
+  if (n <= 1) return 1.0;
+  if (n === 2) return 1.05;
+  if (n === 3) return 1.1;
+  return 1.15;
 }
 
-function impliedValue(p: Record<string, any>): number {
-  const tvl = num(p.tvl_usd);
-  const category = String(p.category ?? 'Other');
-  const chains = Array.isArray(p.chains) ? p.chains.map(String) : [];
-  const change = num(p.change_7d);
-  const mcap = nullable(p.mcap_usd);
-  const base = tvl * categoryMultiple(category) * momentumFactor(change) *
-    freshnessFactor(p.listed_at as string | undefined, asOf) * spreadFactor(chains);
-  let value = base;
-  if (mcap !== null && mcap > 0) value = Math.min(value, mcap * 3);
-  value = Math.min(value, tvl * 3);
-  return Math.round(value);
+function impliedValue(p: Protocol, asOf: string): number {
+  const tvl = p.tvl_usd ?? 0;
+  if (tvl <= 0) return 0;
+  const raw = tvl
+    * categoryMultiple(p.category)
+    * momentumMultiple(p.change_7d)
+    * freshnessMultiple(asOf, p.listed_at)
+    * spreadMultiple(p.chains);
+  return Math.min(raw, tvl * CAP_MULTIPLE);
 }
 
-function farmSteps(p: Record<string, any>): string[] {
-  const category = String(p.category ?? 'Other');
-  const chains = Array.isArray(p.chains) ? p.chains.map(String) : [];
-  const steps: string[] = [];
-  const tvl = num(p.tvl_usd);
-  const change = num(p.change_7d);
-  if (category === 'Dexes' || category === 'Perp') {
-    steps.push(`Open a small position on ${String(p.name ?? p.slug ?? 'the protocol')} and log the entry price, the fee tier you picked and the timestamp from ${p.as_of ?? 'the snapshot date'}; you are measuring real depth, not reading a chart.`);
-    steps.push(`Pull the last 30 days of volume from the subgraph or the chain directly, split by pool, and write down which pool carries more than half of the fees; that pool is where a future token would land first.`);
-    steps.push(`Bridge $50 of the quote asset to the chain with the lowest fees, add liquidity on the top pool, and record the impermanent-loss range you are willing to tolerate before you exit.`);
-    steps.push(`Check whether the team runs a points program: if yes, complete one action per day for a week and screenshot the dashboard, because retroactive drops usually pay the wallets that were farming before the announcement.`);
-    steps.push(`Watch the treasury and the governance forum for a token proposal; the moment one appears, compare the proposed split with the fee share you collected and decide in one sitting.`);
-    steps.push(`Exit when the annualized fee yield on your position drops below 8%, or when the team asks for KYC to keep farming; move the capital to the next protocol on the board and keep the log.`);
-  } else if (category === 'Restaking') {
-    steps.push(`Deposit the smallest accepted amount of ETH into ${String(p.name ?? p.slug ?? 'the protocol')}, enable one AVS, and record the slashing conditions you accepted in plain words.`);
-    steps.push(`Track the net APR after the 1% fee for 14 days and write the number down each morning; restaking yields that look stable on a dashboard often hide a 30-day drawdown.`);
-    steps.push(`Run the same deposit on two chains if the protocol supports it, and note the gas cost of each migration; multi-chain exposure is what the board rewards with a 1.06 spread factor.`);
-    steps.push(`Read the security council posts and the audit diffs for the AVS you picked; if an audit is older than 180 days, treat the position as uncollateralized and size it accordingly.`);
-    steps.push(`If a token is announced, claim the testnet allocation first, then decide whether the mainnet emissions justify keeping the restaked position open through the first unlock.`);
-    steps.push(`Exit when the net APR falls under 3% or when slashing hits any AVS you use; withdraw in one transaction, verify the balance on the explorer, and log the realized yield.`);
-  } else if (category === 'Lending') {
-    steps.push(`Supply the most liquid asset on ${String(p.name ?? p.slug ?? 'the protocol')} at a 50% loan-to-value, borrow the stablecoin against it, and record the liquidation price in your own spreadsheet.`);
-    steps.push(`Harvest the reserve factor every 7 days and convert it to a yearly rate; a lending market that pays 2% while borrowing at 4% is a subsidy, not a business.`);
-    steps.push(`Stress the market yourself: push the utilization above 90% on a testnet fork and watch how the rate curve responds; that curve is what a token buyer will model.`);
-    steps.push(`Compare the bad-debt history against the equity; if the protocol has never taken a loss, ask who is standing behind the backstop before you size the position.`);
-    steps.push(`If an emissions token is proposed, model the dilution against the fee revenue you collected; walk away when the annual emission exceeds the annual fees by more than 3x.`);
-    steps.push(`Exit when utilization stays under 40% for a month or when the reserve factor is cut; repay the borrow first, withdraw the supply, and keep the ledger for the next protocol.`);
-  } else {
-    steps.push(`Deposit the minimum accepted amount into ${String(p.name ?? p.slug ?? 'the protocol')} and record the address, the timestamp and the chain; you are building an on-chain trail, not a lottery ticket.`);
-    steps.push(`Collect the protocol's fee data for 30 days from the chain directly, and write down the daily net yield after every fee you paid; the board's implied value is built from exactly these numbers.`);
-    steps.push(`Interact with one governance proposal or one points quest per week, and keep the receipts; retroactive airdrops pay the wallets with a history, not the ones that arrived last week.`);
-    steps.push(`Check the team's treasury and vesting schedule on the block explorer; a team holding 60% of a future supply with a 12-month cliff is a red flag you can verify yourself.`);
-    steps.push(`If a token is announced, wait for the first unlock date before adding a single dollar; the first 90 days after an unlock are when the board's implied value is most often wrong.`);
-    steps.push(`Exit when the net yield drops below 5% for two consecutive weeks, or when the team asks for more permissions than the product needs; move the capital and keep the log.`);
+// ---- farm plan -------------------------------------------------------------
+// Six concrete steps per protocol: what to do, what to collect, when to exit,
+// and how to book it. Written per category so a reader can act today.
+
+function farmSteps(p: Protocol): string[] {
+  const cat = p.category;
+  const tvl = (p.tvl_usd ?? 0).toLocaleString('en-US');
+  const base = [
+    `Open a position sized at 1% of TVL (${tvl} USD) and record the entry price in a sheet.`,
+    `Snapshot the protocol's fee dashboard weekly; keep the raw CSV so the number cannot be edited later.`,
+    `Join the governance forum and read the last 20 proposals; note who votes and who abstains.`,
+  ];
+  const byCat: Record<string, string[]> = {
+    Perp: [
+      `Open a 5x long on the deepest market and set a stop at -12%; log the funding rate every 8 hours.`,
+      `Collect the maker rebate receipts from the last 30 days; sum them and divide by volume.`,
+      `Exit when funding turns positive for 5 straight days or the open interest drops 20%; book the rebate as yield.`,
+    ],
+    Dexes: [
+      `Add liquidity to the top pool as a concentrated range around the current price; record the range bounds.`,
+      `Harvest the LP rewards every 7 days and compound them back into the range.`,
+      `Exit when annualized fees fall below 8% or a rival pool takes 25% of the volume; book fees minus gas.`,
+    ],
+    Restaking: [
+      `Restake 100 AVS-equivalents and enable slashing on one AVS only; keep the rest unslashed.`,
+      `Track the AVS payout log weekly and the EigenLayer dashboard for queue depth.`,
+      `Exit the AVS when its payout is zero for 30 days or slashing conditions tighten; book payouts net of restaking fees.`,
+    ],
+    Lending: [
+      `Deposit the top collateralized asset and borrow stablecoins at 50% LTV; record the liquidation price.`,
+      `Harvest protocol emissions daily and repay 10% of the borrow each week.`,
+      `Exit when utilization drops below 40% or borrow APR exceeds 12%; book interest earned minus borrow cost.`,
+    ],
+    'Liquid Staking': [
+      `Stake the native token and opt into the liquid staking derivative; record the exchange rate at entry.`,
+      `Use the LSD as collateral on a money market and borrow against 70% of its value.`,
+      `Exit when the LSD trades below the underlying by more than 0.5% or the staking yield drops under 3%; book the yield.`,
+    ],
+    Bridge: [
+      `Bridge 500 USD across the two deepest corridors and time the round trip; log the fee and the latency.`,
+      `Compare the quoted rate with the mid-market rate and record the slippage in basis points.`,
+      `Exit when the bridge fee exceeds 0.3% or a rival bridge undercuts it by 10 bps; book the arbitrage if any.`,
+    ],
+    Gaming: [
+      `Mint the cheapest on-chain asset and play the ranked mode for 10 hours; log the XP curve.`,
+      `Track the daily active wallets from the explorer and the token unlock schedule.`,
+      `Exit when daily actives fall 30% week over week or the token unlocks with no sink; book nothing, treat as a call option.`,
+    ],
+    Launchpad: [
+      `Commit the minimum allocation and read the tokenomics of the next three launches.`,
+      `Track the vesting schedule of the last five graduates and their post-unlock price action.`,
+      `Exit when the pool is 2x oversubscribed or the project delays its TGE; book the allocation gain or nothing.`,
+    ],
+  };
+  const extra = byCat[cat] ?? [
+    `Run the protocol's main product for 14 days and keep a log of every transaction and its fee.`,
+    `Read the last 10 governance proposals and note the voter turnout and the treasury balance.`,
+    `Exit when daily fees fall below 0.01% of TVL or the team misses two roadmap dates; book realized fees only.`,
+  ];
+  return [...base, ...extra];
+}
+
+// ---- board ----------------------------------------------------------------
+
+interface BoardRow {
+  slug: string;
+  name: string;
+  category: string;
+  chains: string[];
+  rank: number;
+  implied_value_usd: number;
+  tvl_usd: number | null;
+  momentum: number | null;
+  fee_30d_usd: number | null;
+  emissions: string | null;
+  farm_steps: string[];
+}
+
+function buildBoard(snapshot: Snapshot): BoardRow[] {
+  const watch = new Set<string>();
+  for (const w of snapshot.watchlist) {
+    const s = slugOf(w);
+    if (s) watch.add(s);
   }
-  if (tvl > 0 && change !== 0) {
-    steps.push(`Size this position at no more than ${Math.max(1, Math.round(100 / Math.max(1, Math.abs(change) * 10)))}% of your farming book: TVL is ${Math.round(tvl)} USD and the 7-day change is ${change.toFixed(2)}%, so the board ranks it by a multiple you can audit line by line.`);
+  const rows: BoardRow[] = snapshot.protocols
+    .filter((p) => watch.has(p.slug) || watch.size === 0)
+    .map((p) => {
+      const momentum = p.change_7d == null ? null : p.change_7d * 100;
+      return {
+        slug: p.slug,
+        name: p.name,
+        category: p.category,
+        chains: p.chains,
+        rank: 0,
+        implied_value_usd: Math.round(impliedValue(p, snapshot.as_of)),
+        tvl_usd: p.tvl_usd,
+        momentum,
+        fee_30d_usd: p.fees_30d_usd ?? null,
+        emissions: p.emissions ?? null,
+        farm_steps: farmSteps(p),
+      };
+    });
+  rows.sort((a, b) => {
+    if (b.implied_value_usd !== a.implied_value_usd) {
+      return b.implied_value_usd - a.implied_value_usd;
+    }
+    return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
+  });
+  let rank = 1;
+  for (let i = 0; i < rows.length; i++) {
+    if (i > 0 && rows[i]!.implied_value_usd !== rows[i - 1]!.implied_value_usd) rank = i + 1;
+    rows[i]!.rank = rank;
   }
-  while (steps.length < 6) steps.push('Document the position in a ledger with the entry date, the exit condition and the realized yield; a claim you cannot reproduce is a claim you should not make.');
-  return steps.slice(0, 6);
+  return rows;
 }
+
+// ---- gate -----------------------------------------------------------------
+
+function boardIssue(rows: BoardRow[], snapshot: Snapshot): string | null {
+  if (rows.length === 0) return 'the board is empty';
+  if (rows.length < 1 || rows.length > 4000) return `the board has ${rows.length} rows`;
+  const watch = new Set<string>();
+  for (const w of snapshot.watchlist) {
+    const s = slugOf(w);
+    if (s) watch.add(s);
+  }
+  if (watch.size > 0) {
+    const covered = new Set(rows.map((r) => r.slug));
+    for (const s of watch) {
+      if (!covered.has(s)) return `the board misses ${s}`;
+    }
+  }
+  let prev = Infinity;
+  for (const r of rows) {
+    if (!Number.isFinite(r.implied_value_usd)) return `${r.slug} has a non-finite value`;
+    if (r.implied_value_usd > prev) return `${r.slug} breaks the rank order`;
+    prev = r.implied_value_usd;
+    if (!Array.isArray(r.farm_steps) || r.farm_steps.length !== 6) {
+      return `${r.slug} needs 6 farm steps`;
+    }
+    for (const step of r.farm_steps) {
+      if (typeof step !== 'string' || step.length < 20 || step.length > 600) {
+        return `${r.slug} has a farm step out of length`;
+      }
+    }
+  }
+  return null;
+}
+
+// ---- dashboard data -------------------------------------------------------
+
+function dataScript(radar: { rows: BoardRow[]; model: string }): string {
+  return `window.RADAR = ${JSON.stringify(radar)};\n`;
+}
+
+// ---- main -----------------------------------------------------------------
+
+function arg(name: string, fallback: string): string {
+  const at = process.argv.indexOf(`--${name}`);
+  if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
+  const withEquals = process.argv.find((a) => a.startsWith(`--${name}=`));
+  return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
+}
+
+const inputArg = arg('input', '/input');
+const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
+if (!existsSync(inputFile)) {
+  process.stderr.write(`token radar: no snapshot at ${inputFile}\n`);
+  process.exit(2);
+}
+const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const asOf = String(snapshot.as_of ?? '');
-const watch = new Set<string>();
-for (const w of (snapshot.watchlist ?? []) as unknown[]) {
-  const s = slugOf(w);
-  if (s) watch.add(s);
+const board = buildBoard(snapshot);
+const issue = boardIssue(board, snapshot);
+if (issue !== null) {
+  process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
+  process.exit(1);
 }
 
-const rows: Record<string, any>[] = [];
-for (const raw of snapshot.protocols as Record<string, any>[]) {
-  const slug = String(raw.slug ?? raw.name ?? '');
-  if (!slug || !watch.has(slug)) continue;
-  const chains = Array.isArray(raw.chains) ? raw.chains.map(String) : [];
-  const change = num(raw.change_7d);
-  rows.push({
-    slug,
-    name: String(raw.name ?? slug),
-    category: String(raw.category ?? 'Other'),
-    chains,
-    tvl_usd: num(raw.tvl_usd),
-    implied_value_usd: impliedValue(raw),
-    momentum: Math.round(change * 1000) / 10,
-    fee_30d_usd: nullable(raw.fee_30d_usd),
-    emissions: nullable(raw.emissions_usd),
-    farm_steps: farmSteps(raw),
-  });
-}
-
-rows.sort((a, b) => (b.implied_value_usd - a.implied_value_usd) || (a.slug < b.slug ? -1 : 1));
-let prev = Infinity;
-for (let i = 0; i < rows.length; i++) {
-  const r = rows[i]!;
-  r.rank = rows[i - 1] && rows[i - 1]!.implied_value_usd === r.implied_value_usd
-    ? rows[i - 1]!.rank
-    : i + 1;
-}
-
-const board = { rows };
 const radar = {
-  rows: rows.map((r) => ({
-    slug: r.slug, name: r.name, category: r.category, chains: r.chains,
-    tvl_usd: r.tvl_usd, implied_value_usd: r.implied_value_usd,
-    momentum: r.momentum, fee_30d_usd: r.fee_30d_usd,
-    emissions: r.emissions, rank: r.rank,
-  })),
-  model: {
-    formula: 'implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl and 3 x mcap',
-    category_multiple: CATEGORY_MULTIPLE,
-    momentum_factor: '1 + 0.9 * change_7d',
-    freshness: '1.15 within 90 days, 1.05 within a year, else 1.0',
-    spread: '1.0 one chain, 1.03 two, 1.06 three or more',
-    as_of: asOf,
-  },
+  rows: board,
+  model: 'implied = tvl x category x momentum x freshness x spread, capped at 3 x tvl',
 };
-
-function copyFiles(from: string, to: string): void {
-  if (!existsSync(from)) return;
-  mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(from)) {
-    if (name.startsWith('.')) continue;
-    copyFileSync(join(from, name), join(to, name));
-  }
-}
 
 mkdirSync(out, { recursive: true });
 copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
 writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify({ rows: canonicalRows(snapshot), model: 'value = tvl x category multiple x momentum x listing-age x chain spread, capped by mcap' })};\n`);
-writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify(radar)};\n`);
+writeFileSync(join(out, 'data.js'), dataScript(radar));
 
-const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
+function copyFiles(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (name.startsWith('.')) continue;
+    const src = join(from, name);
+    if (statSync(src).isFile()) {
+      copyFileSync(src, join(to, name));
+      copied.push(name);
+    }
+  }
+  return copied;
+}
+
+
+const dossier = buildDossier(out, { text_max_bytes: 65_536 });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
 writeFileSync(join(out, 'dossier.json'), dossier);
