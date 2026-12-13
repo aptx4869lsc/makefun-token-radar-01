@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. A high-multiple category with thin TVL is capped, not boosted.
-2. A protocol with flat 30-day fees is a narrative, not a yield.
-3. The farm plan is a checklist of exits, not a shill.
+1. Restaking protocols carry the highest multiple (1.7x) because their AVS revenue is the most token-like.
+2. Gaming carries the lowest (0.75x) because emissions, not fees, drive its TVL.
+3. The 3x TVL cap keeps a small TVL protocol from outranking a large one on multiple alone.

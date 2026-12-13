@@ -10,11 +10,23 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p id="model-line">A transparent value model, no network, no framework.</p>
+  <p class="lede">Pre-token protocols ranked by what a token would be worth if the protocol's record stayed as it is.</p>
 </header>
 <main>
-  <section id="board" aria-label="Ranked board"></section>
-  <section id="detail" aria-label="Protocol detail"></section>
+  <section id="board" class="board" aria-label="Ranked board">
+    <table>
+      <caption>The ranked board, highest implied value first.</caption>
+      <thead>
+        <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Implied value</th><th scope="col">TVL</th><th scope="col">Momentum</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <section id="detail" class="detail" aria-label="Protocol detail">
+    <h2>Detail</h2>
+    <p id="model-line" class="model"></p>
+    <ol id="farm" class="farm"></ol>
+  </section>
 </main>
 <script src="data.js"></script>
 <script src="app.js"></script>
