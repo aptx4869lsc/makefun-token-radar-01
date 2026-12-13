@@ -13,9 +13,12 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-Implied value = TVL x category multiple x momentum x freshness x chain count, capped at 3x market cap.
+`implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.
+Category multiples: Dexes 1.55, Perp 1.5, Restaking 1.7, Lending 1.2, Liquid Staking 1.35,
+Bridge 1.0, Gaming 0.75. Momentum is `1 + 0.9 * change_7d` clamped to +/-50%.
 
-- Category multiples: Dexes 1.55, Perp 1.6, Restaking 1.7, Lending 1.2, Liquid Staking 1.35, Bridge 1.0, Gaming 0.75.
-- Momentum: 1 + 0.9 x change_7d, clamped.
-- Freshness: listed within 90 days gets 1.12, decaying to 0.95 after three years.
-- Chains: +5% per chain up to five, capped at 1.25.
+## Layout
+
+- `main.ts` — entry point, scoring and output.
+- `dashboard/` — static page reading `data.js`.
+- `vendor/makefun-board.ts` — the vendored dossier library.

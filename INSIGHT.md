@@ -1,14 +1,15 @@
 # What this board says
 
-758 protocols, $193.2B of implied value in total. The top ten hold **48.3%** of it, so the list is a head-heavy curve, not a flat ranking.
+Every row is a pre-token protocol on the watchlist, priced by one transparent formula:
+`implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.
 
-- Median protocol: **$20.1M** implied, versus **$29.9B** at the top.
-- **509 of 758** protocols are priced below their own TVL, which is where the 3x cap starts to bind.
-- Heaviest categories: Dexs, Liquid Staking, Lending.
-- Stage split: **40** pre-token names (on the watchlist, token not issued), **128** with a market cap in the snapshot, the rest carrying neither.
+- The cap binds hardest where TVL is small and the category multiple is high (Restaking, Dexes).
+- Momentum is the only term that can move a protocol two ranks in a week.
+- Freshness rewards protocols listed inside the last 90 days with 1.15x.
+- Chain spread is a small bonus for multi-chain deployments.
 
 ## Three calls a reader can check
 
-1. If the top ten share stays above 45%, the distribution is still head-driven; below 40% means the mid-cap tail is filling in.
-2. The 509 names priced under TVL are the cheapest interesting set; if their median implied rises above TVL, the cap stops being the binding constraint.
-3. Binance CEX leads at $29.9B; a challenger within 20% of it would signal the model's momentum term outweighing raw fees.
+1. If a row's implied value sits at exactly 3x TVL, the cap is doing the work, not the model.
+2. If momentum is above 1.45, the protocol gained more than 50% in seven days and the clamp is holding.
+3. If two protocols share a rank, their implied values are equal and the tie is broken by slug.

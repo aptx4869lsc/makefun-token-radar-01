@@ -9,107 +9,93 @@
   var tbody = document.querySelector('#rows tbody');
   var detail = document.getElementById('detail');
   var modelLine = document.getElementById('model');
-  var state = { q: '', category: 'all', sort: 'implied', selected: null };
+  var state = { q: '', category: 'all', onlyWatch: false, selected: null };
 
-  var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
-
-  function usdStr(v) {
+  function usd(v) {
     if (v === null || v === undefined || !isFinite(v)) return '—';
-    return usd.format(v);
+    var a = Math.abs(v);
+    if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+    if (a >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+    if (a >= 1e3) return (v / 1e3).toFixed(0) + 'K';
+    return v.toFixed(2);
   }
-
-  function momentumClass(v) {
-    if (!v) return '';
-    return v > 0 ? 'pos' : v < 0 ? 'neg' : '';
-  }
-
-  function categories() {
-    var seen = {};
-    DATA.rows.forEach(function (r) { seen[r.category] = true; });
-    return Object.keys(seen).sort();
-  }
-
-  function fillCategory() {
-    var sel = document.getElementById('category');
-    categories().forEach(function (c) {
-      var opt = document.createElement('option');
-      opt.value = c;
-      opt.textContent = c;
-      sel.appendChild(opt);
+  function pct(v) { return (v * 100).toFixed(1) + '%'; }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
 
-  function visibleRows() {
-    var q = state.q.toLowerCase();
-    var rows = DATA.rows.filter(function (r) {
+  if (modelLine) modelLine.textContent = 'Model: ' + (DATA.model || 'implied value');
+
+  var cats = {};
+  DATA.rows.forEach(function (r) { cats[r.category] = true; });
+  var catSel = document.getElementById('category');
+  Object.keys(cats).sort().forEach(function (c) {
+    var o = document.createElement('option');
+    o.value = c; o.textContent = c;
+    catSel.appendChild(o);
+  });
+
+  function visible() {
+    var q = state.q.trim().toLowerCase();
+    return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (!q) return true;
-      return (r.name + ' ' + r.slug).toLowerCase().indexOf(q) >= 0;
+      if (q && r.name.toLowerCase().indexOf(q) < 0 && r.slug.toLowerCase().indexOf(q) < 0) return false;
+      return true;
     });
-    rows.sort(function (a, b) {
-      var key = state.sort;
-      var av = a[key], bv = b[key];
-      if (key === 'momentum') { av = a.momentum || 0; bv = b.momentum || 0; }
-      return (bv - av) || (a.rank - b.rank);
-    });
-    return rows;
   }
 
   function render() {
-    var rows = visibleRows();
-    var frag = document.createDocumentFragment();
+    var rows = visible();
+    tbody.textContent = '';
     rows.forEach(function (r) {
       var tr = document.createElement('tr');
       tr.dataset.slug = r.slug;
       tr.innerHTML =
-        '<td>' + r.rank + '</td>' +
-        '<td>' + r.name + '</td>' +
-        '<td>' + r.category + '</td>' +
-        '<td>' + r.chains.join(', ') + '</td>' +
-        '<td class="num">' + usdStr(r.implied_value_usd) + '</td>' +
-        '<td class="num">' + usdStr(r.tvl_usd) + '</td>' +
-        '<td class="num ' + momentumClass(r.momentum) + '">' + (r.momentum ? pct.format(r.momentum / 100) : '—') + '</td>';
-      frag.appendChild(tr);
+        '<td class="num">' + r.rank + '</td>' +
+        '<td><strong>' + esc(r.name) + '</strong><small>' + esc(r.slug) + '</small></td>' +
+        '<td>' + esc(r.category) + '</td>' +
+        '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
+        '<td class="num">' + usd(r.tvl_usd) + '</td>' +
+        '<td class="num ' + (r.momentum >= 1 ? 'pos' : 'neg') + '">' + pct(r.momentum) + '</td>' +
+        '<td>' + esc((r.farm_steps || []).slice(0, 2).join(' ')) + '</td>';
+      tr.addEventListener('click', function () { show(r); });
+      tbody.appendChild(tr);
     });
-    tbody.innerHTML = '';
-    tbody.appendChild(frag);
-    if (state.selected) showDetail(state.selected);
+    if (!rows.length) tbody.innerHTML = '<tr><td colspan="7">No protocol matches this filter.</td></tr>';
   }
 
-  function showDetail(slug) {
-    var r = DATA.rows.filter(function (x) { return x.slug === slug; })[0];
-    if (!r) { detail.hidden = true; return; }
-    state.selected = slug;
-    var dl = '';
-    [['Implied value', usdStr(r.implied_value_usd)], ['TVL', usdStr(r.tvl_usd)],
-     ['Momentum', r.momentum ? pct.format(r.momentum / 100) : '—'],
-     ['Category', r.category], ['Chains', r.chains.join(', ')]].forEach(function (pair) {
-      dl += '<dt>' + pair[0] + '</dt><dd>' + pair[1] + '</dd>';
+  function show(r) {
+    state.selected = r.slug;
+    document.getElementById('detailTitle').textContent = r.name + ' — rank ' + r.rank;
+    var dl = document.getElementById('detailFacts');
+    dl.textContent = '';
+    [['Category', r.category], ['Chains', (r.chains || []).join(', ') || '—'],
+     ['Implied value', usd(r.implied_value_usd)], ['TVL', usd(r.tvl_usd)],
+     ['Momentum', pct(r.momentum)], ['Fees 30d', usd(r.fee_30d_usd)],
+     ['Emissions', usd(r.emissions)]].forEach(function (kv) {
+      var dt = document.createElement('dt'); dt.textContent = kv[0];
+      var dd = document.createElement('dd'); dd.textContent = kv[1];
+      dl.appendChild(dt); dl.appendChild(dd);
     });
-    var steps = (r.farm_steps || []).map(function (s) { return '<li>' + s + '</li>'; }).join('');
-    detail.innerHTML =
-      '<h2>' + r.name + ' <small>(' + r.slug + ')</small></h2>' +
-      '<dl>' + dl + '</dl>' +
-      '<h3>Farm plan</h3><ol>' + steps + '</ol>';
+    var ol = document.getElementById('detailSteps');
+    ol.textContent = '';
+    (r.farm_steps || []).forEach(function (s) {
+      var li = document.createElement('li'); li.textContent = s; ol.appendChild(li);
+    });
     detail.hidden = false;
   }
 
   document.getElementById('q').addEventListener('input', function (e) {
     state.q = e.target.value; render();
   });
-  document.getElementById('category').addEventListener('change', function (e) {
+  catSel.addEventListener('change', function (e) {
     state.category = e.target.value; render();
   });
-  document.getElementById('sort').addEventListener('change', function (e) {
-    state.sort = e.target.value; render();
-  });
-  tbody.addEventListener('click', function (e) {
-    var tr = e.target.closest('tr');
-    if (tr && tr.dataset.slug) showDetail(tr.dataset.slug);
+  document.getElementById('onlyWatch').addEventListener('change', function (e) {
+    state.onlyWatch = e.target.checked; render();
   });
 
-  fillCategory();
   render();
-  modelLine.textContent = 'Model: ' + (DATA.model || 'tvl x category multiple x momentum x freshness x chains, capped at 3x mcap');
 })();

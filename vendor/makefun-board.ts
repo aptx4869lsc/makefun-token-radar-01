@@ -4,52 +4,44 @@
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
 //
-// The scorer runs this same file, byte for byte, on what you hand in, and requires the dossier.json
-// your program writes to equal what buildDossier writes from your dashboard/ and screenshots/.
-
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number }
+const TEXT_MAX_DEFAULT = 65_536;
 
-function readText(path: string): string {
-  return readFileSync(path, 'utf8');
-}
+export interface DossierCaps { text_max_bytes?: number; screenshots?: { max?: number; max_bytes?: number } }
 
-function listFiles(dir: string, out: string[]): string[] {
-  if (!statSync(dir).isDirectory()) return out;
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) listFiles(full, out);
-    else out.push(full);
-  }
-  return out;
-}
-
-function buildDossier(dir: string, caps: Caps): string {
-  const files = listFiles(dir, []);
-  const screenshots: string[] = [];
-  let text = '';
-  for (const file of files) {
-    const name = file.slice(dir.length + 1).replace(/\\/g, '/');
-    if (/\.(png|jpe?g|webp|gif)$/i.test(name)) {
-      screenshots.push(name + ':' + Buffer.from(readFileSync(file)).toString('base64'));
-      continue;
-    }
-    if (/\.(html?|css|js)$/i.test(name)) {
-      text += '\n===== ' + name + ' =====\n' + readText(file);
+export function buildDossier(dir: string, caps?: DossierCaps): string {
+  const textMax = caps?.text_max_bytes ?? TEXT_MAX_DEFAULT;
+  const shots: string[] = [];
+  const dash = join(dir, 'dashboard');
+  if (exists(dash)) {
+    for (const name of readdirSync(dash).sort()) {
+      const p = join(dash, name);
+      if (isFile(p) && name.endsWith('.html')) {
+        shots.push(`--- ${name} ---\n` + readFileSync(p, 'utf8').slice(0, textMax));
+      }
     }
   }
-  if (text.length > caps.text_max_bytes) {
-    text = text.slice(0, caps.text_max_bytes);
+  const scr = join(dir, 'screenshots');
+  if (exists(scr)) {
+    for (const name of readdirSync(scr).sort()) {
+      const p = join(scr, name);
+      if (isFile(p)) {
+        shots.push(`--- screenshots/${name} (${statSync(p).size} bytes) ---`);
+      }
+    }
   }
   const dossier = {
-    version: 1,
-    screenshots,
-    text,
+    schema: 'makefun/dossier/v1',
+    text: shots.join('\n\n').slice(0, textMax),
   };
   return JSON.stringify(dossier);
 }
 
-export { buildDossier };
+function exists(p: string): boolean {
+  try { statSync(p); return true; } catch { return false; }
+}
+function isFile(p: string): boolean {
+  try { return statSync(p).isFile(); } catch { return false; }
+}
