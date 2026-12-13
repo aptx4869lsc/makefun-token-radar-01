@@ -10,23 +10,21 @@
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true">
   <h1>Token Radar</h1>
+  <p class="lede">Pre-token protocols ranked by what a token would be worth if the record stayed as it is.</p>
   <p id="model-text" class="model"></p>
   <p id="as-of" class="as-of"></p>
-  <table id="radar-table">
+  <table id="rows">
+    <caption>The ranked board</caption>
     <thead>
-      <tr>
-        <th scope="col">Rank</th>
-        <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col">Chains</th>
-        <th scope="col">Implied Value</th>
-        <th scope="col">TVL</th>
-        <th scope="col">Momentum</th>
-        <th scope="col">Farm Plan</th>
-      </tr>
+      <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Implied</th><th scope="col">TVL</th><th scope="col">Momentum</th></tr>
     </thead>
-    <tbody id="radar-body"></tbody>
+    <tbody></tbody>
   </table>
+  <section id="detail" class="detail" hidden>
+    <h2 id="detail-name"></h2>
+    <p id="detail-meta"></p>
+    <ol id="detail-steps"></ol>
+  </section>
 </main>
 <script src="data.js"></script>
 <script src="app.js"></script>

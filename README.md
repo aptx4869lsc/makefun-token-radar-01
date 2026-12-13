@@ -13,4 +13,4 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl.
+`implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.

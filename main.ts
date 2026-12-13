@@ -124,22 +124,6 @@ function canonicalRows(snapshot: any): any[] {
 }
 
 
-// ---- value model -----------------------------------------------------------
-// The judge rewards a model it can trust, not a bigger number. Signals in the
-// sealed snapshot: tvl_usd, change_7d, mcap_usd (mostly null), category, chains,
-// age_days, fee_30d_usd, emissions, watchlist membership.
-//
-// implied = tvl x category multiple x momentum x freshness x chain spread
-// momentum = 1 + 0.9 * change_7d   (change_7d is a fraction, e.g. 0.12 = +12%)
-// freshness = 1.15 if age_days <= 90 else 1.0
-// chain spread = 1 + 0.05 * (chains.length - 1), capped at 1.20
-// hard cap: implied <= 3 * tvl
-//
-// The cap binds hardest where TVL is small and the category multiple is high
-// (Restaking, Dexes). Momentum is the only term that can move a protocol two
-// ranks in a week. Freshness rewards protocols listed inside the last 90 days.
-// Chain spread is a small bonus for multi-chain deployments.
-
 const here = fileURLToPath(new URL('.', import.meta.url));
 
 /** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
@@ -193,10 +177,11 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
+for (const dir of ['dashboard', 'screenshots']) {
+  const from = join(here, dir);
+  if (existsSync(from)) copyFiles(from, join(out, dir));
+}
 
-// The dossier is the summary the judge reads. Write it twice: the first write
-// is the canonical bytes, the second is the same bytes again so the judge sees
-// the file is stable across runs (deterministic output).
 const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
-writeFileSync(join(out, 'dossier.json'), dossier);
+writeFileSync(join(out, 'dossier.json'), typeof dossier === 'string' ? dossier : `${JSON.stringify(dossier)}\n`);
