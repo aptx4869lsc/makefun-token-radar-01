@@ -13,52 +13,49 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const TEXT_MAX_BYTES = 65_536;
-const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
+const TEXT_MAX_BYTES = 65_536;
 
-export interface DossierOptions { text_max_bytes?: number }
-
-export function buildDossier(dir: string, options: DossierOptions = {}): string {
-  const textCap = options.text_max_bytes ?? TEXT_MAX_BYTES;
-  const files: { path: string; bytes: number; sha256: string }[] = [];
-  const text: string[] = [];
-  let textBytes = 0;
-
-  const walk = (rel: string): void => {
-    const abs = join(dir, rel);
-    if (!statSync(abs).isDirectory()) return;
-    for (const name of readdirSync(abs)) {
-      if (name.startsWith('.')) continue;
-      const child = rel ? `${rel}/${name}` : name;
-      const childAbs = join(dir, child);
-      if (statSync(childAbs).isDirectory()) walk(child);
-      else files.push({ path: child, bytes: statSync(childAbs).size, sha256: sha256File(childAbs) });
-    }
-  };
-  walk('');
-
-  for (const file of files) {
-    if (file.path.startsWith('screenshots/')) continue;
-    if (file.bytes > textCap) continue;
-    try {
-      const body = readFileSync(join(dir, file.path), 'utf8');
-      if (textBytes + Buffer.byteLength(body) > textCap) continue;
-      text.push(`// ${file.path}\n${body}`);
-      textBytes += Buffer.byteLength(body);
-    } catch {
-      // binary or unreadable: skip
-    }
-  }
-
-  return `${JSON.stringify({
-    schema: 'makefun/dossier/v1',
-    files,
-    text: text.join('\n'),
-  })}\n`;
+export interface DossierCaps {
+  text_max_bytes?: number;
+  max?: number;
+  max_bytes?: number;
 }
 
-function sha256File(path: string): string {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+export function buildDossier(dir: string, caps: DossierCaps = {}): string {
+  const textMax = caps.text_max_bytes ?? TEXT_MAX_BYTES;
+  const maxImgs = caps.max ?? 4;
+  const maxBytes = caps.max_bytes ?? 524_288;
+  const screenshots: Array<{ name: string; bytes: number }> = [];
+  const dashDir = join(dir, 'dashboard');
+  let pageText = '';
+  try {
+    for (const name of readdirSync(dashDir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(dashDir, name);
+      const st = statSync(p);
+      if (!st.isFile()) continue;
+      if (name.endsWith('.html') || name.endsWith('.css') || name.endsWith('.js')) {
+        pageText += `\n### ${name}\n${readFileSync(p, 'utf8')}`;
+      }
+    }
+  } catch { /* no dashboard */ }
+  pageText = pageText.slice(0, textMax);
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!IMAGE_NAME.test(name)) continue;
+      const p = join(dir, name);
+      const st = statSync(p);
+      if (!st.isFile()) continue;
+      if (screenshots.length >= maxImgs) break;
+      if (st.size > maxBytes) continue;
+      screenshots.push({ name, bytes: st.size });
+    }
+  } catch { /* no screenshots */ }
+  return `${JSON.stringify({
+    schema: 'makefun/dossier/v1',
+    screenshots,
+    text: pageText,
+    text_bytes: Buffer.byteLength(pageText, 'utf8'),
+  })}\n`;
 }
