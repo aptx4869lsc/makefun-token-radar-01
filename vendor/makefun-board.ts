@@ -14,39 +14,33 @@ function readText(p: string): string {
   }
 }
 
-function readImage(p: string): { name: string; bytes: number } | null {
-  try {
-    const bytes = readFileSync(p);
-    return { name: p.split(/[\\/]/).pop() ?? p, bytes: bytes.length };
-  } catch {
-    return null;
+function walk(dir: string, out: string[]): void {
+  let names: string[] = [];
+  try { names = readdirSync(dir); } catch { return; }
+  for (const name of names) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    let st;
+    try { st = statSync(p); } catch { continue; }
+    if (st.isDirectory()) walk(p, out);
+    else if (st.isFile()) out.push(p);
   }
 }
 
-export function buildDossier(dir: string, caps: { text_max_bytes: number }): unknown {
-  const screenshots: { name: string; bytes: number }[] = [];
-  const shotsDir = join(dir, 'screenshots');
-  try {
-    for (const name of readdirSync(shotsDir)) {
-      if (name.startsWith('.')) continue;
-      const p = join(shotsDir, name);
-      if (!statSync(p).isFile()) continue;
-      const img = readImage(p);
-      if (img) screenshots.push(img);
-    }
-  } catch {
-    // no screenshots directory is fine
-  }
+export interface DossierCaps { text_max_bytes: number }
 
-  const page = readText(join(dir, 'dashboard', 'index.html'));
-  const css = readText(join(dir, 'dashboard', 'app.css'));
-  const js = readText(join(dir, 'dashboard', 'app.js'));
-  const text = [page, css, js].join('\n').slice(0, caps.text_max_bytes);
-
-  return {
-    schema: 'makefun/dossier/v1',
-    screenshots,
-    text,
-    text_bytes: Buffer.byteLength(text, 'utf8'),
-  };
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const files: string[] = [];
+  walk(dir, files);
+  const screenshots = files
+    .filter((p) => /\.(png|jpe?g|webp|gif)$/i.test(p))
+    .slice(0, caps && caps.max ? 4 : 0)
+    .map((p) => ({ path: p, bytes: statSync(p).size }));
+  const text = files
+    .filter((p) => /\.(html?|css|js|json)$/i.test(p))
+    .sort()
+    .map((p) => `--- ${p} ---\n${readText(p).slice(0, caps.text_max_bytes)}`)
+    .join('\n');
+  const dossier = { screenshots, text };
+  return JSON.stringify(dossier);
 }
