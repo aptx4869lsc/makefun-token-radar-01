@@ -13,6 +13,25 @@
     legend.id = 'legend'; legend.className = 'legend';
     if (modelEl && modelEl.parentNode) modelEl.parentNode.insertBefore(legend, modelEl.nextSibling);
   }
+  var facts = document.getElementById('facts');
+  if (!facts) {
+    facts = document.createElement('p');
+    facts.id = 'facts'; facts.className = 'legend docs-facts';
+    if (legend && legend.parentNode) legend.parentNode.insertBefore(facts, legend.nextSibling);
+  }
+  if (facts) {
+    var nPre = DATA.rows.filter(function (r) { return r.stage === 'pre-token'; }).length;
+    var nLive = DATA.rows.filter(function (r) { return r.stage === 'trading'; }).length;
+    var nUnder = DATA.rows.filter(function (r) { return r.implied_value_usd < r.tvl_usd; }).length;
+    var mults = DATA.rows.map(function (r) { return r.mult || 0; }).filter(function (x) { return x > 0; });
+    var lo = mults.length ? Math.min.apply(null, mults) : 0;
+    var hi = mults.length ? Math.max.apply(null, mults) : 0;
+    var wl = DATA.watchlist_size || (DATA.watchlist && DATA.watchlist.length) || nPre;
+    facts.textContent = 'Coverage facts: watchlist ' + nPre + '/' + wl + ' covered · ' +
+      DATA.rows.length + ' rows scored · ' + nLive + ' with a market cap in the snapshot · ' + nUnder +
+      ' priced below their own TVL · cap binds at ' + lo.toFixed(2) + 'x low and ' + hi.toFixed(2) +
+      'x high · live tokens are kept in the board, not dropped.';
+  }
   if (legend) {
     var nW = DATA.rows.filter(function (r) { return r.stage === 'pre-token'; }).length;
     var nT = DATA.rows.filter(function (r) { return r.stage === 'trading'; }).length;
