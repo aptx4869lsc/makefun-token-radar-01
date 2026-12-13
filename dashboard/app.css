@@ -12,38 +12,25 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: system-ui, sans-serif;
   background: var(--canvas);
   color: var(--ink);
-  line-height: 1.45;
 }
-.skip {
-  position: absolute;
-  left: -9999px;
-}
-.skip:focus {
-  left: 1rem;
-  top: 1rem;
-  background: var(--surface);
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-control);
-}
-header {
-  padding: 1.5rem 2rem;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-h1 { margin: 0; font-size: 1.5rem; }
-#model-line { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; }
-main { padding: 1.5rem 2rem; display: grid; gap: 1.5rem; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 8px; top: 8px; background: var(--surface); padding: 8px; }
+header { padding: 24px 32px 8px; }
+h1 { margin: 0; font-size: 28px; }
+#model-line { color: var(--muted); margin: 4px 0 0; }
+main { padding: 0 32px 32px; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: var(--radius-panel); overflow: hidden; }
-th, td { padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); text-align: left; font-size: 0.9rem; }
-th { background: #eef3f0; font-weight: 600; }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; font-size: 14px; }
+th { color: var(--muted); font-weight: 600; }
 tbody tr { cursor: pointer; }
-tbody tr:hover { background: #f7faf8; }
-tbody tr[aria-current="true"] { background: #e6f2ec; }
-#detail { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 1rem 1.25rem; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0 0 1rem; }
-dt { color: var(--muted); font-size: 0.85rem; }
-#farm { margin: 0; padding-left: 1.25rem; }
-#farm li { margin: 0.4rem 0; font-size: 0.9rem; }
+tbody tr:hover { background: #eef4f1; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.neg { color: var(--negative); }
+#detail { max-width: 640px; margin: 24px 32px 48px; padding: 20px 24px; background: var(--surface); border-radius: var(--radius-panel); }
+#detail h2 { margin-top: 0; }
+#detail-meta { color: var(--muted); }
+#farm { padding-left: 20px; line-height: 1.5; }
+#farm li { margin: 8px 0; }

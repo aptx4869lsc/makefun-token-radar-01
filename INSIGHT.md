@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking protocols carry the highest multiple because the AVS optionality is real.
-2. Gaming protocols carry the lowest multiple because the emissions are the product.
-3. The cap is the model's honesty clause: no protocol is worth more than 3x its own TVL.
+1. Restaking protocols are priced at 1.7x TVL because the market pays for the option on future AVS fees.
+2. Gaming protocols are priced at 0.75x because the token is the liability, not the asset.
+3. The 3x cap is the model's own honesty: no protocol is worth more than three times the capital it already holds.

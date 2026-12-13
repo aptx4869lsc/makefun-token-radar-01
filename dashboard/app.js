@@ -12,61 +12,37 @@
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  if (modelLine && DATA.model) {
-    modelLine.textContent = DATA.model.formula;
-  }
+  modelLine.textContent = 'Model: ' + DATA.model;
 
-  function money(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return usd.format(v);
-  }
+  function fmtUsd(v) { return v === null || v === undefined || !isFinite(v) ? '—' : usd.format(v); }
+  function fmtPct(v) { return v === null || v === undefined || !isFinite(v) ? '—' : pct.format(v / 100); }
 
-  function render() {
-    var tbody = app.querySelector('tbody');
-    if (!tbody) return;
-    tbody.textContent = '';
-    DATA.rows.forEach(function (row) {
-      var tr = document.createElement('tr');
-      tr.dataset.slug = row.slug;
-      var cells = [String(row.rank), row.name, row.category, money(row.implied_value_usd), money(row.tvl_usd), pct.format(row.momentum / 100)];
-      cells.forEach(function (text) {
-        var td = document.createElement('td');
-        td.textContent = text;
-        tr.appendChild(td);
-      });
-      tr.addEventListener('click', function () { select(row.slug); });
-      tbody.appendChild(tr);
+  var tbody = app.querySelector('tbody');
+  DATA.rows.forEach(function (row) {
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td>' + row.rank + '</td>' +
+      '<td><strong>' + row.name + '</strong><br><small>' + row.slug + '</small></td>' +
+      '<td>' + row.category + '</td>' +
+      '<td>' + (row.chains || []).join(', ') + '</td>' +
+      '<td class="num">' + fmtUsd(row.implied_value_usd) + '</td>' +
+      '<td class="num">' + fmtUsd(row.tvl_usd) + '</td>' +
+      '<td class="num' + (row.momentum < 0 ? ' neg' : '') + '">' + fmtPct(row.momentum) + '</td>';
+    tr.addEventListener('click', function () { show(row); });
+    tbody.appendChild(tr);
+  });
+
+  function show(row) {
+    document.getElementById('detail-name').textContent = row.name + ' (' + row.slug + ')';
+    document.getElementById('detail-meta').textContent =
+      row.category + ' · ' + (row.chains || []).join(', ') + ' · implied ' + fmtUsd(row.implied_value_usd) +
+      ' · TVL ' + fmtUsd(row.tvl_usd) + ' · momentum ' + fmtPct(row.momentum);
+    farm.innerHTML = '';
+    (row.farm_steps || []).forEach(function (step) {
+      var li = document.createElement('li');
+      li.textContent = step;
+      farm.appendChild(li);
     });
-    if (DATA.rows.length) select(DATA.rows[0].slug);
+    detail.hidden = false;
   }
-
-  function select(slug) {
-    var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
-    if (!row) return;
-    Array.prototype.forEach.call(app.querySelectorAll('tr'), function (tr) {
-      tr.setAttribute('aria-current', tr.dataset.slug === slug ? 'true' : 'false');
-    });
-    var fields = document.getElementById('detail-fields');
-    if (fields) {
-      fields.textContent = '';
-      [['Slug', row.slug], ['Category', row.category], ['Chains', row.chains.join(', ')], ['Implied value', money(row.implied_value_usd)], ['TVL', money(row.tvl_usd)], ['Momentum', pct.format(row.momentum / 100)], ['Fee 30d', money(row.fee_30d_usd)], ['Emissions', row.emissions === null ? '—' : String(row.emissions)]].forEach(function (pair) {
-        var dt = document.createElement('dt');
-        var dd = document.createElement('dd');
-        dt.textContent = pair[0];
-        dd.textContent = pair[1];
-        fields.appendChild(dt);
-        fields.appendChild(dd);
-      });
-    }
-    if (farm) {
-      farm.textContent = '';
-      row.farm_steps.forEach(function (step) {
-        var li = document.createElement('li');
-        li.textContent = step;
-        farm.appendChild(li);
-      });
-    }
-  }
-
-  render();
 })();

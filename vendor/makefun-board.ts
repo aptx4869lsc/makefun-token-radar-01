@@ -11,27 +11,47 @@ export interface DossierCaps {
   screenshots?: { max: number; max_bytes: number };
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const screenshots: string[] = [];
-  const textParts: string[] = [];
-  if (exists(dir)) {
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith('.')) continue;
+export interface Dossier {
+  schema: 'makefun/dossier/v1';
+  screenshots: string[];
+  text: string;
+}
+
+function isImage(name: string): boolean {
+  return /\.(png|jpe?g|gif|webp)$/i.test(name);
+}
+
+function readText(dir: string, name: string): string {
+  try {
+    return readFileSync(join(dir, name), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+export function buildDossier(dir: string, caps: DossierCaps): Dossier | string {
+  const shots: string[] = [];
+  const parts: string[] = [];
+  let total = 0;
+  try {
+    const entries = readdirSync(dir).sort();
+    for (const name of entries) {
       const p = join(dir, name);
       const st = statSync(p);
       if (!st.isFile()) continue;
-      if (name.endsWith('.html') || name.endsWith('.css') || name.endsWith('.js')) {
-        textParts.push(`--- ${name} ---\n${readFileSync(p, 'utf8')}`);
+      if (isImage(name)) {
+        if (caps.screenshots && (shots.length >= caps.screenshots.max || st.size > caps.screenshots.max_bytes)) continue;
+        shots.push(name);
+        continue;
       }
+      const body = readText(dir, name);
+      if (Buffer.byteLength(body) > caps.text_max_bytes) continue;
+      total += Buffer.byteLength(body);
+      parts.push(`--- ${name} ---\n${body}`);
     }
+  } catch {
+    return JSON.stringify({ schema: 'makefun/dossier/v1', screenshots: shots, text: parts.join('\n\n') });
   }
-  const text = textParts.join('\n');
-  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
-    throw new Error(`dossier text over ${caps.text_max_bytes} bytes`);
-  }
-  return JSON.stringify({ screenshots, text }, null, 2);
-}
-
-function exists(p: string): boolean {
-  try { statSync(p); return true; } catch { return false; }
+  const dossier: Dossier = { schema: 'makefun/dossier/v1', screenshots: shots, text: parts.join('\n\n') };
+  return JSON.stringify(dossier, null, 2);
 }

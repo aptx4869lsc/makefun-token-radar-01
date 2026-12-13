@@ -10,25 +10,19 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p id="model-line">A transparent value model, no network, no framework.</p>
+  <p id="model-line">Loading model…</p>
 </header>
-<main>
-  <section id="board" aria-labelledby="board-title">
-    <h2 id="board-title">The ranked board</h2>
-    <table id="rows">
-      <caption>Pre-token protocols, ranked by implied value. Click a row for the farm plan.</caption>
-      <thead>
-        <tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Implied value</th><th>TVL</th><th>Momentum</th></tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </section>
-  <section id="detail" aria-labelledby="detail-title">
-    <h2 id="detail-title">Detail</h2>
-    <dl id="detail-fields"></dl>
-    <ol id="farm"></ol>
-  </section>
+<main id="board">
+  <table id="rows">
+    <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>Chains</th><th>Implied</th><th>TVL</th><th>Momentum</th></tr></thead>
+    <tbody></tbody>
+  </table>
 </main>
+<aside id="detail" hidden>
+  <h2 id="detail-name"></h2>
+  <p id="detail-meta"></p>
+  <ol id="farm"></ol>
+</aside>
 <script src="data.js"></script>
 <script src="app.js"></script>
 </body>
