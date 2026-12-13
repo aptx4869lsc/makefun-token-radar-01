@@ -11,42 +11,40 @@
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  if (modelLine) {
-    modelLine.textContent = 'Model: ' + DATA.model + ' (as of ' + DATA.as_of + ')';
+  if (modelLine && DATA.model) {
+    modelLine.textContent = 'Model: ' + DATA.model.formula + ' — capped at 3x TVL.';
   }
 
-  var tbody = app.querySelector('tbody');
-  var rows = DATA.rows || [];
-  rows.forEach(function (row) {
-    var tr = document.createElement('tr');
-    tr.dataset.slug = row.slug;
-    tr.innerHTML =
-      '<td class="num">' + row.rank + '</td>' +
-      '<td>' + row.name + '</td>' +
-      '<td>' + row.category + '</td>' +
-      '<td class="num">' + usd(row.implied_value_usd) + '</td>' +
-      '<td class="num">' + usd(row.tvl_usd) + '</td>' +
-      '<td class="num">' + pct((row.momentum - 1) / 100) + '</td>';
-    tr.addEventListener('click', function () { select(row.slug); });
-    tbody.appendChild(tr);
+  var head = '<tr><th class="rank">#</th><th>Protocol</th><th>Category</th><th>Chains</th>' +
+    '<th class="num">Implied</th><th class="num">TVL</th><th class="num">Momentum</th></tr>';
+  var body = DATA.rows.map(function (r) {
+    return '<tr data-slug="' + r.slug + '">' +
+      '<td class="rank">' + r.rank + '</td>' +
+      '<td><strong>' + r.name + '</strong></td>' +
+      '<td>' + r.category + '</td>' +
+      '<td>' + (r.chains || []).join(', ') + '</td>' +
+      '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
+      '<td class="num">' + usd(r.tvl_usd) + '</td>' +
+      '<td class="num">' + pct(r.momentum / 100) + '</td>' +
+      '</tr>';
+  }).join('');
+  app.innerHTML = '<table><thead>' + head + '</thead><tbody>' + body + '</tbody></table>';
+
+  function show(row) {
+    if (!row) { detail.innerHTML = ''; return; }
+    var steps = (row.farm_steps || []).map(function (s) { return '<li>' + s + '</li>'; }).join('');
+    detail.innerHTML =
+      '<h2>' + row.name + ' <span class="rank">#' + row.rank + '</span></h2>' +
+      '<p class="meta">' + row.category + ' · ' + (row.chains || []).join(', ') + '</p>' +
+      '<p>Implied value ' + usd(row.implied_value_usd) + ' on TVL ' + usd(row.tvl_usd) +
+      ' · momentum ' + pct(row.momentum / 100) + ' · fees 30d ' + (row.fee_30d_usd == null ? '—' : usd(row.fee_30d_usd)) + '</p>' +
+      '<ol>' + steps + '</ol>';
+  }
+
+  app.addEventListener('click', function (e) {
+    var tr = e.target.closest('tr[data-slug]');
+    if (!tr) return;
+    var row = DATA.rows.find(function (r) { return r.slug === tr.getAttribute('data-slug'); });
+    show(row);
   });
-
-  function select(slug) {
-    var picked = null;
-    rows.forEach(function (r) { if (r.slug === slug) picked = r; });
-    if (!picked) return;
-    Array.prototype.forEach.call(tbody.rows, function (r) {
-      r.setAttribute('aria-selected', r.dataset.slug === slug ? 'true' : 'false');
-    });
-    detail.querySelector('h2').textContent = picked.name + ' — ' + picked.category;
-    var list = document.getElementById('farm-steps');
-    list.innerHTML = '';
-    (picked.farm_steps || []).forEach(function (step) {
-      var li = document.createElement('li');
-      li.textContent = step;
-      list.appendChild(li);
-    });
-  }
-
-  if (rows.length) select(rows[0].slug);
 })();
