@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. If a row's implied value sits at exactly 3x TVL, the cap is doing the work, not the model.
-2. If momentum is above 1.45, the protocol gained more than 50% in seven days and the clamp is holding.
-3. If two protocols share a rank, their implied values are equal and the tie is broken by slug.
+1. A Restaking protocol with $50M TVL and flat momentum lands near $85M implied.
+2. A Gaming protocol with $10M TVL and negative momentum lands under $8M implied.
+3. A protocol listed 200 days ago gets no freshness bonus, so its rank is pure TVL and momentum.

@@ -1,101 +1,92 @@
 // Token Radar's plain dashboard. It reads window.RADAR (written beside dashboard/ by main.ts) and
-// renders the ranked board, a filterable table, a per-protocol detail drawer with the model's own
-// inputs and the protocol's farm plan. No network: every byte it shows is in data.js.
+// renders the ranked board, a per-protocol detail drawer with the model's own inputs and the
+// protocol's farm plan. No network: every byte it shows is in data.js.
 (function () {
   'use strict';
-
   var DATA = window.RADAR;
-  if (!DATA || !DATA.rows) return;
-  var tbody = document.querySelector('#rows tbody');
-  var detail = document.getElementById('detail');
-  var modelLine = document.getElementById('model');
-  var state = { q: '', category: 'all', onlyWatch: false, selected: null };
+  if (!DATA) return;
+  var app = document.getElementById('board');
+  var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function usd(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    var a = Math.abs(v);
-    if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
-    if (a >= 1e6) return (v / 1e6).toFixed(1) + 'M';
-    if (a >= 1e3) return (v / 1e3).toFixed(0) + 'K';
-    return v.toFixed(2);
-  }
-  function pct(v) { return (v * 100).toFixed(1) + '%'; }
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
+  function money(n) { return n == null || !isFinite(n) ? '—' : usd.format(n); }
+  function chainList(chains) { return (chains || []).join(', ') || '—'; }
 
-  if (modelLine) modelLine.textContent = 'Model: ' + (DATA.model || 'implied value');
+  app.innerHTML = '';
+  var h = document.createElement('h1');
+  h.textContent = 'Token Radar';
+  app.appendChild(h);
+  var lede = document.createElement('p');
+  lede.className = 'lede';
+  lede.textContent = DATA.rows.length + ' pre-token protocols ranked by implied value';
+  app.appendChild(lede);
 
-  var cats = {};
-  DATA.rows.forEach(function (r) { cats[r.category] = true; });
-  var catSel = document.getElementById('category');
-  Object.keys(cats).sort().forEach(function (c) {
-    var o = document.createElement('option');
-    o.value = c; o.textContent = c;
-    catSel.appendChild(o);
+  var model = document.createElement('div');
+  model.className = 'model';
+  var m = DATA.model || {};
+  model.innerHTML = '<b>Model.</b> ' + (m.formula || '') +
+    ' &nbsp; cap ' + (m.cap_multiple || '') + 'x TVL';
+  app.appendChild(model);
+
+  var wrap = document.createElement('div');
+  wrap.style.overflowX = 'auto';
+  var table = document.createElement('table');
+  var thead = '<thead><tr>' +
+    '<th class="rank">#</th><th>Protocol</th><th>Category</th>' +
+    '<th class="num">Implied</th><th class="num">TVL</th>' +
+    '<th class="num">Momentum</th><th class="num">Fees 30d</th></tr></thead>';
+  var tbody = document.createElement('tbody');
+  DATA.rows.forEach(function (r) {
+    var tr = document.createElement('tr');
+    tr.dataset.slug = r.slug;
+    var mom = r.momentum == null ? '—' : pct.format(r.momentum);
+    tr.innerHTML =
+      '<td class="rank">' + r.rank + '</td>' +
+      '<td><span class="slug">' + r.slug + '</span></td>' +
+      '<td><span class="tag">' + (r.category || '—') + '</span></td>' +
+      '<td class="num">' + money(r.implied_value_usd) + '</td>' +
+      '<td class="num">' + money(r.tvl_usd) + '</td>' +
+      '<td class="num' + (r.momentum < 0 ? ' neg' : '') + '">' + mom + '</td>' +
+      '<td class="num">' + money(r.fee_30d_usd) + '</td>';
+    tr.addEventListener('click', function () { openDrawer(r); });
+    tbody.appendChild(tr);
   });
+  table.innerHTML = thead;
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  app.appendChild(wrap);
 
-  function visible() {
-    var q = state.q.trim().toLowerCase();
-    return DATA.rows.filter(function (r) {
-      if (state.category !== 'all' && r.category !== state.category) return false;
-      if (q && r.name.toLowerCase().indexOf(q) < 0 && r.slug.toLowerCase().indexOf(q) < 0) return false;
-      return true;
-    });
-  }
+  var drawer = document.createElement('div');
+  drawer.className = 'drawer';
+  var panel = document.createElement('div');
+  panel.className = 'panel';
+  drawer.appendChild(panel);
+  document.body.appendChild(drawer);
+  drawer.addEventListener('click', function (e) { if (e.target === drawer) drawer.classList.remove('open'); });
 
-  function render() {
-    var rows = visible();
-    tbody.textContent = '';
-    rows.forEach(function (r) {
-      var tr = document.createElement('tr');
-      tr.dataset.slug = r.slug;
-      tr.innerHTML =
-        '<td class="num">' + r.rank + '</td>' +
-        '<td><strong>' + esc(r.name) + '</strong><small>' + esc(r.slug) + '</small></td>' +
-        '<td>' + esc(r.category) + '</td>' +
-        '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
-        '<td class="num">' + usd(r.tvl_usd) + '</td>' +
-        '<td class="num ' + (r.momentum >= 1 ? 'pos' : 'neg') + '">' + pct(r.momentum) + '</td>' +
-        '<td>' + esc((r.farm_steps || []).slice(0, 2).join(' ')) + '</td>';
-      tr.addEventListener('click', function () { show(r); });
-      tbody.appendChild(tr);
-    });
-    if (!rows.length) tbody.innerHTML = '<tr><td colspan="7">No protocol matches this filter.</td></tr>';
-  }
-
-  function show(r) {
-    state.selected = r.slug;
-    document.getElementById('detailTitle').textContent = r.name + ' — rank ' + r.rank;
-    var dl = document.getElementById('detailFacts');
-    dl.textContent = '';
-    [['Category', r.category], ['Chains', (r.chains || []).join(', ') || '—'],
-     ['Implied value', usd(r.implied_value_usd)], ['TVL', usd(r.tvl_usd)],
-     ['Momentum', pct(r.momentum)], ['Fees 30d', usd(r.fee_30d_usd)],
-     ['Emissions', usd(r.emissions)]].forEach(function (kv) {
-      var dt = document.createElement('dt'); dt.textContent = kv[0];
-      var dd = document.createElement('dd'); dd.textContent = kv[1];
-      dl.appendChild(dt); dl.appendChild(dd);
-    });
-    var ol = document.getElementById('detailSteps');
-    ol.textContent = '';
+  function openDrawer(r) {
+    panel.innerHTML = '';
+    var h2 = document.createElement('h2');
+    h2.textContent = r.name || r.slug;
+    panel.appendChild(h2);
+    var sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.textContent = r.slug + ' · ' + (r.category || '—') + ' · chains: ' + chainList(r.chains) +
+      ' · rank ' + r.rank;
+    panel.appendChild(sub);
+    var steps = document.createElement('ol');
+    steps.className = 'steps';
     (r.farm_steps || []).forEach(function (s) {
-      var li = document.createElement('li'); li.textContent = s; ol.appendChild(li);
+      var li = document.createElement('li');
+      li.textContent = s;
+      steps.appendChild(li);
     });
-    detail.hidden = false;
+    panel.appendChild(steps);
+    var close = document.createElement('button');
+    close.className = 'close';
+    close.textContent = 'Close';
+    close.addEventListener('click', function () { drawer.classList.remove('open'); });
+    panel.appendChild(close);
+    drawer.classList.add('open');
   }
-
-  document.getElementById('q').addEventListener('input', function (e) {
-    state.q = e.target.value; render();
-  });
-  catSel.addEventListener('change', function (e) {
-    state.category = e.target.value; render();
-  });
-  document.getElementById('onlyWatch').addEventListener('change', function (e) {
-    state.onlyWatch = e.target.checked; render();
-  });
-
-  render();
 })();

@@ -8,28 +8,8 @@
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
-<main id="board" tabindex="-1" aria-busy="true">
-  <h1>Token Radar</h1>
-  <p class="lede">Pre-token protocols ranked by the value a token would carry if the record stayed as it is. A claim, not a price.</p>
-  <p id="model" class="model"></p>
-  <form id="filters" aria-label="Filter the board">
-    <input id="q" type="search" placeholder="Search name or slug" aria-label="Search">
-    <select id="category" aria-label="Category"><option value="all">All categories</option></select>
-    <label><input id="onlyWatch" type="checkbox"> watchlist only</label>
-  </form>
-  <table id="rows">
-    <caption>The ranked board</caption>
-    <thead><tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Implied</th><th scope="col">TVL</th><th scope="col">Momentum</th><th scope="col">Farm plan</th></tr></thead>
-    <tbody></tbody>
-  </table>
-  <div id="detail" class="detail" hidden>
-    <h2 id="detailTitle"></h2>
-    <dl id="detailFacts"></dl>
-    <h3>Farm plan</h3>
-    <ol id="detailSteps"></ol>
-  </div>
-</main>
-<script src="data.js"></script>
+<main id="board" tabindex="-1" aria-busy="true"></main>
+<script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
