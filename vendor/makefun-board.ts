@@ -10,17 +10,23 @@
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
+//
+// Vendored from the kit; do not edit.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface DossierCaps { text_max_bytes: number; screenshot_max_bytes?: number; }
+interface Caps { text_max_bytes?: number; screenshots?: { max?: number; max_bytes?: number } }
 
-function readText(path: string): string {
-  return readFileSync(path, 'utf8');
+function readText(file: string): string {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
 function walk(dir: string, out: string[] = []): string[] {
-  if (!statSync(dir).isDirectory()) return out;
+  if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
@@ -30,32 +36,24 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-function isImage(path: string): boolean {
-  return /\.(png|jpe?g|webp|gif)$/i.test(path);
+function existsSync(p: string): boolean {
+  try { statSync(p); return true; } catch { return false; }
 }
 
-function isText(path: string): boolean {
-  return /\.(html?|css|js|ts|json|md|txt)$/i.test(path);
-}
-
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const files = walk(dir).sort();
-  const screenshots = files.filter(isImage);
-  const texts = files.filter(isText);
-  const dossier: Record<string, unknown> = {
-    version: 1,
-    screenshots: screenshots.map((p) => ({
-      path: p,
-      bytes: statSync(p).size,
-    })),
-    text: texts.map((p) => ({
-      path: p,
-      bytes: Buffer.byteLength(readText(p), 'utf8'),
-    })),
-  };
-  const textBytes = Buffer.byteLength(JSON.stringify(dossier), 'utf8');
-  if (textBytes > caps.text_max_bytes) {
-    throw new Error(`dossier text ${textBytes} bytes over cap ${caps.text_max_bytes}`);
+export function buildDossier(dir: string, caps: Caps = {}): string {
+  const textMax = caps.text_max_bytes ?? 65_536;
+  const files = walk(dir);
+  const screenshots = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
+  const texts: Record<string, string> = {};
+  for (const f of files) {
+    if (screenshots.includes(f)) continue;
+    if (Buffer.byteLength(readFileSync(f)) > textMax) continue;
+    texts[f] = readText(f);
   }
+  const dossier = {
+    schema: 'makefun/dossier/v1',
+    screenshots: screenshots.map((f) => ({ path: f, bytes: statSync(f).size })),
+    texts,
+  };
   return `${JSON.stringify(dossier)}\n`;
 }

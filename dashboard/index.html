@@ -10,10 +10,13 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p>Pre-token protocols ranked by implied value: <code>tvl x category x momentum x freshness x chain spread</code>, capped at 3x TVL.</p>
+  <p>Pre-token protocols ranked by implied value from the sealed snapshot.</p>
 </header>
-<main id="board" tabindex="-1" aria-busy="true"></main>
-<script src="../data.js"></script>
+<main>
+  <section id="board" aria-label="Ranked board"></section>
+  <section id="detail" aria-live="polite"></section>
+</main>
+<script src="data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

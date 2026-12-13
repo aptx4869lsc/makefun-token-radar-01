@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. A protocol with high TVL and a low category multiple is a value trap unless momentum turns.
-2. A protocol listed last quarter with falling TVL is a sell-the-news candidate.
-3. A protocol with five chains and rising fees is the most likely to issue a token that holds value.
+1. Restaking leads because the 1.7 multiple rewards locked capital, not fees.
+2. A Dex with negative 7-day momentum falls below a flat Lending market.
+3. The cap at 3x TVL keeps a thin protocol from outranking a deep one on narrative alone.
