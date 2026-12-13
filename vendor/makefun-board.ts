@@ -14,33 +14,39 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number }
+/** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
+export const DOSSIER_CAPS = { text_max_bytes: 65_536 } as const;
 
-function readText(path: string): string {
-  return readFileSync(path, 'utf8');
-}
-
-function walk(dir: string, out: string[]): string[] {
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const full = join(dir, name);
-    if (statSync(full).isDirectory()) walk(full, out);
-    else out.push(full);
+/** Read one file's bytes as UTF-8 text, or null when it is not a small text file. */
+function readText(file: string, cap: number): string | null {
+  try {
+    const st = statSync(file);
+    if (!st.isFile() || st.size > cap) return null;
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
   }
-  return out;
 }
 
-export function buildDossier(dir: string, caps: Caps): string {
-  const files = walk(dir, []).sort();
-  const shots = files.filter((f) => f.endsWith('.png') || f.endsWith('.jpg') || f.endsWith('.jpeg'));
-  const text = caps.text_max_bytes > 0
-    ? files.filter((f) => !f.endsWith('.png') && !f.endsWith('.jpg') && !f.endsWith('.jpeg'))
-      .map((f) => `--- ${f} ---\n${readText(f)}`).join('\n').slice(0, caps.text_max_bytes)
-    : '';
-  const dossier = {
-    schema: 'makefun/dossier/v1',
-    screenshots: shots.map((f) => ({ path: f, bytes: statSync(f).size })),
-    text,
-  };
-  return `${JSON.stringify(dossier, null, 1)}\n`;
+/** The dossier (makefun/dossier/v1) of a dashboard directory, as canonical JSON bytes. */
+export function buildDossier(dir: string, caps: { text_max_bytes: number } = DOSSIER_CAPS): string {
+  const text_max_bytes = caps.text_max_bytes ?? DOSSIER_CAPS.text_max_bytes;
+  const files: Record<string, string> = {};
+  try {
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith('.')) continue;
+      const file = join(dir, name);
+      try {
+        if (!statSync(file).isFile()) continue;
+      } catch {
+        continue;
+      }
+      const text = readText(file, text_max_bytes);
+      if (text !== null) files[name] = text;
+    }
+  } catch {
+    // a missing directory is an empty dossier, not a crash
+  }
+  const dossier = { schema: 'makefun/dossier/v1', files };
+  return JSON.stringify(dossier);
 }
