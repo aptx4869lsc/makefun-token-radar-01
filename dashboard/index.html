@@ -10,25 +10,18 @@
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true">
   <h1>Token Radar</h1>
-  <p class="lede">Pre-token protocols ranked by implied value, priced from the sealed snapshot.</p>
-  <section id="model" aria-label="Model">
-    <h2>The model</h2>
-    <p id="model-text">Loading model…</p>
-  </section>
-  <section id="watchlist" aria-label="Board">
-    <h2>Ranked board</h2>
-    <table id="rows">
-      <thead>
-        <tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Implied value</th><th>TVL</th><th>Momentum</th></tr>
-      </thead>
+  <p class="lede">Pre-token protocols priced by one transparent formula, ranked by implied value.</p>
+  <section id="model" aria-label="Model summary"></section>
+  <section id="table" aria-label="Ranked board">
+    <table>
+      <thead><tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Implied</th><th>TVL</th><th>Momentum</th></tr></thead>
       <tbody></tbody>
     </table>
   </section>
-  <section id="detail" aria-label="Detail" hidden>
-    <h2 id="detail-name"></h2>
-    <p id="detail-meta"></p>
-    <ol id="farm-steps"></ol>
-  </section>
+  <aside id="detail" aria-label="Protocol detail" hidden>
+    <h2>Detail</h2>
+    <div id="detail-body"></div>
+  </aside>
 </main>
 <script src="data.js"></script>
 <script src="app.js"></script>

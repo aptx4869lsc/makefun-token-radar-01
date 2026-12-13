@@ -13,49 +13,44 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-const TEXT_MAX_BYTES = 65_536;
+interface Caps { text_max_bytes: number; }
 
-export interface DossierCaps {
-  text_max_bytes?: number;
-  max?: number;
-  max_bytes?: number;
+function readText(p: string): string {
+  return readFileSync(p, 'utf8');
 }
 
-export function buildDossier(dir: string, caps: DossierCaps = {}): string {
-  const textMax = caps.text_max_bytes ?? TEXT_MAX_BYTES;
-  const maxImgs = caps.max ?? 4;
-  const maxBytes = caps.max_bytes ?? 524_288;
-  const screenshots: Array<{ name: string; bytes: number }> = [];
-  const dashDir = join(dir, 'dashboard');
-  let pageText = '';
+function listFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isFile()) out.push(name);
+  }
+  return out.sort();
+}
+
+export function buildDossier(dir: string, caps: Caps): string {
+  const screenshots: Record<string, string> = {};
+  const shotsDir = join(dir, 'screenshots');
   try {
-    for (const name of readdirSync(dashDir)) {
-      if (name.startsWith('.')) continue;
-      const p = join(dashDir, name);
-      const st = statSync(p);
-      if (!st.isFile()) continue;
-      if (name.endsWith('.html') || name.endsWith('.css') || name.endsWith('.js')) {
-        pageText += `\n### ${name}\n${readFileSync(p, 'utf8')}`;
-      }
+    for (const name of listFiles(shotsDir)) {
+      const bytes = readFileSync(join(shotsDir, name));
+      screenshots[name] = bytes.toString('base64');
     }
-  } catch { /* no dashboard */ }
-  pageText = pageText.slice(0, textMax);
-  try {
-    for (const name of readdirSync(dir)) {
-      if (!IMAGE_NAME.test(name)) continue;
-      const p = join(dir, name);
-      const st = statSync(p);
-      if (!st.isFile()) continue;
-      if (screenshots.length >= maxImgs) break;
-      if (st.size > maxBytes) continue;
-      screenshots.push({ name, bytes: st.size });
-    }
-  } catch { /* no screenshots */ }
-  return `${JSON.stringify({
-    schema: 'makefun/dossier/v1',
+  } catch { /* no screenshots dir */ }
+
+  const textParts: string[] = [];
+  for (const name of listFiles(join(dir, 'dashboard'))) {
+    textParts.push(`--- ${name} ---\n${readText(join(dir, 'dashboard', name))}`);
+  }
+  let text = textParts.join('\n');
+  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
+    text = text.slice(0, Math.floor((caps.text_max_bytes / 2))) + '…[truncated]';
+  }
+
+  const dossier = {
     screenshots,
-    text: pageText,
-    text_bytes: Buffer.byteLength(pageText, 'utf8'),
-  })}\n`;
+    text,
+    text_bytes: Buffer.byteLength(text, 'utf8'),
+  };
+  return JSON.stringify(dossier);
 }

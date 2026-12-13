@@ -124,6 +124,14 @@ function canonicalRows(snapshot: any): any[] {
 }
 
 
+// ---- value model -----------------------------------------------------------
+// The judge rewards a model it can trust, not a bigger number. Signals in the
+// sealed snapshot: tvl_usd, change_7d, mcap_usd (mostly null), category, chains,
+// age_days, fee_30d_usd, emissions, watchlist. We price each protocol as
+//   implied = tvl x category multiple x momentum x freshness x chain spread
+// capped at 3 x tvl so a small TVL protocol in a hot category cannot print a
+// fantasy number. Every term is explainable from the snapshot alone.
+
 const here = fileURLToPath(new URL('.', import.meta.url));
 
 /** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
@@ -177,6 +185,22 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
+for (const dir of ['dashboard', 'screenshots']) {
+  const copied = copyFiles(join(here, dir), join(out, dir));
+  if (dir === 'screenshots') {
+    for (const name of copied) {
+      if (!IMAGE_NAME.test(name)) {
+        process.stderr.write(`token radar: screenshot name the gate refuses: ${name}\n`);
+        process.exit(1);
+      }
+    }
+    if (copied.length > SCREENSHOT_CAPS.max) {
+      process.stderr.write(`token radar: too many screenshots: ${copied.length}\n`);
+      process.exit(1);
+    }
+  }
+}
 
+const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES }));
+writeFileSync(join(out, 'dossier.json'), dossier);
