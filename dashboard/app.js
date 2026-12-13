@@ -12,57 +12,61 @@
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+  if (modelLine && DATA.model) {
+    modelLine.textContent = DATA.model.formula;
   }
 
-  function momentumText(m) {
-    if (m === null || m === undefined || !Number.isFinite(m)) return '—';
-    return pct.format(m - 1);
+  function money(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return usd.format(v);
   }
 
   function render() {
-    if (!app) return;
-    var html = '';
-    DATA.rows.forEach(function (r) {
-      html += '<tr data-slug="' + esc(r.slug) + '">' +
-        '<td>' + r.rank + '</td>' +
-        '<td>' + esc(r.name) + '</td>' +
-        '<td>' + esc(r.category) + '</td>' +
-        '<td>' + usd(r.implied_value_usd) + '</td>' +
-        '<td>' + usd(r.tvl_usd) + '</td>' +
-        '<td>' + momentumText(r.momentum) + '</td>' +
-        '</tr>';
+    var tbody = app.querySelector('tbody');
+    if (!tbody) return;
+    tbody.textContent = '';
+    DATA.rows.forEach(function (row) {
+      var tr = document.createElement('tr');
+      tr.dataset.slug = row.slug;
+      var cells = [String(row.rank), row.name, row.category, money(row.implied_value_usd), money(row.tvl_usd), pct.format(row.momentum / 100)];
+      cells.forEach(function (text) {
+        var td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      tr.addEventListener('click', function () { select(row.slug); });
+      tbody.appendChild(tr);
     });
-    app.innerHTML = html;
-    if (modelLine && DATA.model) modelLine.textContent = DATA.model.formula;
-    if (DATA.rows.length) select(DATA.rows[0]);
+    if (DATA.rows.length) select(DATA.rows[0].slug);
   }
 
-  function select(r) {
-    var rows = document.querySelectorAll('#rows tr');
-    for (var i = 0; i < rows.length; i++) {
-      rows[i].setAttribute('aria-selected', rows[i].getAttribute('data-slug') === r.slug ? 'true' : 'false');
+  function select(slug) {
+    var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
+    if (!row) return;
+    Array.prototype.forEach.call(app.querySelectorAll('tr'), function (tr) {
+      tr.setAttribute('aria-current', tr.dataset.slug === slug ? 'true' : 'false');
+    });
+    var fields = document.getElementById('detail-fields');
+    if (fields) {
+      fields.textContent = '';
+      [['Slug', row.slug], ['Category', row.category], ['Chains', row.chains.join(', ')], ['Implied value', money(row.implied_value_usd)], ['TVL', money(row.tvl_usd)], ['Momentum', pct.format(row.momentum / 100)], ['Fee 30d', money(row.fee_30d_usd)], ['Emissions', row.emissions === null ? '—' : String(row.emissions)]].forEach(function (pair) {
+        var dt = document.createElement('dt');
+        var dd = document.createElement('dd');
+        dt.textContent = pair[0];
+        dd.textContent = pair[1];
+        fields.appendChild(dt);
+        fields.appendChild(dd);
+      });
     }
-    if (!detail) return;
-    var html = '<h2>' + esc(r.name) + ' · ' + esc(r.category) + '</h2>';
-    html += '<p class="model">Chains: ' + esc((r.chains || []).join(', ') || '—') + '</p>';
-    html += '<p class="model">Implied ' + usd(r.implied_value_usd) + ' · TVL ' + usd(r.tvl_usd) + ' · fees ' + (r.fee_30d_usd === null ? '—' : usd(r.fee_30d_usd)) + '</p>';
-    html += '<ol class="farm">';
-    (r.farm_steps || []).forEach(function (s) { html += '<li>' + esc(s) + '</li>'; });
-    html += '</ol>';
-    detail.innerHTML = html;
+    if (farm) {
+      farm.textContent = '';
+      row.farm_steps.forEach(function (step) {
+        var li = document.createElement('li');
+        li.textContent = step;
+        farm.appendChild(li);
+      });
+    }
   }
-
-  document.addEventListener('click', function (e) {
-    var tr = e.target.closest ? e.target.closest('#rows tr') : null;
-    if (!tr) return;
-    var slug = tr.getAttribute('data-slug');
-    var hit = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
-    if (hit) select(hit);
-  });
 
   render();
 })();

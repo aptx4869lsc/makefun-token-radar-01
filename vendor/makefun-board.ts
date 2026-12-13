@@ -3,7 +3,6 @@
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                            JSON bytes: the screenshots plus a text of the page's source
-//
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -12,44 +11,27 @@ export interface DossierCaps {
   screenshots?: { max: number; max_bytes: number };
 }
 
-export interface Dossier {
-  screenshots: { name: string; bytes: number }[];
-  text: string;
-}
-
-function readText(path: string): string {
-  return readFileSync(path, 'utf8');
-}
-
-function listFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isFile()) out.push(name);
-  }
-  return out.sort();
-}
-
-export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const shots: { name: string; bytes: number }[] = [];
-  const caps2 = caps.screenshots || { max: 4, max_bytes: 524288 };
-  const shotDir = join(dir, 'screenshots');
-  if (existsSync(shotDir)) {
-    for (const name of listFiles(shotDir)) {
-      if (shots.length >= caps2.max) break;
-      const bytes = statSync(join(shotDir, name)).size;
-      if (bytes > caps2.max_bytes) continue;
-      shots.push({ name, bytes });
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const screenshots: string[] = [];
+  const textParts: string[] = [];
+  if (exists(dir)) {
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(dir, name);
+      const st = statSync(p);
+      if (!st.isFile()) continue;
+      if (name.endsWith('.html') || name.endsWith('.css') || name.endsWith('.js')) {
+        textParts.push(`--- ${name} ---\n${readFileSync(p, 'utf8')}`);
+      }
     }
   }
-  const parts: string[] = [];
-  for (const name of listFiles(dir)) {
-    if (name === 'dossier.json') continue;
-    const p = join(dir, name);
-    if (statSync(p).isFile()) parts.push(`--- ${name} ---\n${readText(p)}`);
+  const text = textParts.join('\n');
+  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
+    throw new Error(`dossier text over ${caps.text_max_bytes} bytes`);
   }
-  const text = parts.join('\n').slice(0, caps.text_max_bytes);
-  return { screenshots: shots, text };
+  return JSON.stringify({ screenshots, text }, null, 2);
 }
 
-import { existsSync } from 'node:fs';
+function exists(p: string): boolean {
+  try { statSync(p); return true; } catch { return false; }
+}
