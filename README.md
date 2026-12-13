@@ -11,14 +11,9 @@ node main.ts
 Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 `/output/dossier.json`, and copies `dashboard/` into `/output/dashboard/`.
 
-## The model
+## Model
 
-`implied = tvl x category multiple x momentum x freshness x chain spread`, capped
-at `3 x tvl`. The category multiple is the only place where judgement enters:
-a perp dex prints fees every second, a bridge moves other people's money, a
-game treasury is a cost center. Momentum is the only term that can move a
-protocol two ranks in a week. Freshness rewards a listing inside the last 90
-days. Chain spread is a small bonus for multi-chain deployments.
-
-Every row carries a farm plan: concrete actions, the evidence to collect, the
-exit condition and the bookkeeping.
+`implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.
+Category multiples: Dexes 1.6, Perp 1.55, Restaking 1.7, Lending 1.2, Liquid Staking 1.35,
+Bridge 1.0, Gaming 0.75. Momentum is `1 + 0.9 * change_7d`. Freshness rewards a listing inside
+the last 90 days with 1.15x. Chain spread adds 3% per chain up to six.
