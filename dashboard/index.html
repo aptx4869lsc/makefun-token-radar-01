@@ -8,7 +8,24 @@
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
-<main id="board" tabindex="-1" aria-busy="true"></main>
+<main id="board" tabindex="-1" aria-busy="true">
+  <h1>Token Radar</h1>
+  <p id="summary">Reading the board&hellip;</p>
+  <div class="controls">
+    <input id="q" type="search" placeholder="Filter by name or slug" aria-label="Filter">
+    <select id="category" aria-label="Category"><option value="all">All categories</option></select>
+    <select id="sort" aria-label="Sort">
+      <option value="implied">Implied value</option>
+      <option value="tvl">TVL</option>
+      <option value="momentum">Momentum</option>
+    </select>
+  </div>
+  <table id="table">
+    <thead><tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Implied</th><th>TVL</th><th>Momentum</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <aside id="detail" hidden></aside>
+</main>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>

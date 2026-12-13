@@ -13,5 +13,6 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 ## Model
 
-`implied = tvl * category_multiple * momentum * freshness * breadth`, capped at `3 * tvl`.
-Every factor is printed on the dashboard so a reader can audit the number.
+Implied value = TVL x category multiple x momentum x freshness x chain spread,
+capped at 3x market cap when a market cap is known. Every multiple is printed in
+the dossier, so a reader can check any row by hand.

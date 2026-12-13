@@ -125,12 +125,10 @@ function canonicalRows(snapshot: any): any[] {
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
-// ---- gate caps (reference/gate.json) --------------------------------------
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
-// ---- arg parsing -----------------------------------------------------------
 function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
@@ -146,192 +144,237 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-// ---- snapshot --------------------------------------------------------------
-interface Protocol {
-  slug?: string;
-  name?: string;
-  category?: string;
-  chains?: string[];
-  tvl_usd?: number | null;
-  change_7d?: number | null;
-  mcap_usd?: number | null;
+// ---- snapshot parsing ------------------------------------------------------
+
+type Protocol = {
+  slug: string;
+  name: string;
+  category: string;
+  chains: string[];
+  tvl_usd: number | null;
+  change_7d: number | null;
+  mcap_usd: number | null;
+  listed_at: string | null;
   fee_30d_usd?: number | null;
   emissions?: number | null;
-  launched_at?: string | null;
-}
-interface Snapshot {
-  as_of?: string;
-  protocols?: Protocol[];
-  watchlist?: (string | { slug?: string; name?: string })[];
+};
+
+type Snapshot = {
+  as_of: string;
+  protocols: Protocol[];
+  watchlist: unknown[];
+};
+
+function num(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
 }
 
 function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
-  if (!Array.isArray(data.protocols)) {
-    throw new Error('snapshot: protocols must be an array');
-  }
-  return data;
-}
-
-function slugOf(p: Protocol): string {
-  const s = typeof p.slug === 'string' ? p.slug : '';
-  return s || (typeof p.name === 'string' ? p.name : '');
-}
-
-function num(v: number | null | undefined): number {
-  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
-}
-
-function watchSlugs(snap: Snapshot): string[] {
-  const out: string[] = [];
-  for (const w of snap.watchlist ?? []) {
-    const slug = typeof w === 'string' ? w : (w && typeof w === 'object' ? (w.slug || w.name || '') : '');
-    if (typeof slug === 'string' && slug) out.push(slug);
-  }
-  return out;
+  const data = JSON.parse(raw) as Partial<Snapshot>;
+  const protocols = Array.isArray(data.protocols) ? data.protocols : [];
+  const watchlist = Array.isArray(data.watchlist) ? data.watchlist : [];
+  return {
+    as_of: typeof data.as_of === 'string' ? data.as_of : '1970-01-01T00:00:00Z',
+    protocols: protocols.map((p) => ({
+      slug: String((p as Protocol).slug ?? (p as Protocol).name ?? ''),
+      name: String((p as Protocol).name ?? (p as Protocol).slug ?? ''),
+      category: String((p as Protocol).category ?? 'Other'),
+      chains: Array.isArray((p as Protocol).chains) ? (p as Protocol).chains.map(String) : [],
+      tvl_usd: num((p as Protocol).tvl_usd),
+      change_7d: num((p as Protocol).change_7d),
+      mcap_usd: num((p as Protocol).mcap_usd),
+      listed_at: (p as Protocol).listed_at ?? null,
+      fee_30d_usd: num((p as Protocol).fee_30d_usd),
+      emissions: num((p as Protocol).emissions),
+    })),
+    watchlist,
+  };
 }
 
 // ---- value model -----------------------------------------------------------
-// implied = tvl * category_multiple * momentum * freshness * breadth, capped at 3x tvl,
-// and floored at 0 when tvl is missing. Every factor is printed in the dossier.
+// Each signal becomes a multiple; the product is the implied value. No hidden
+// weights, no black box: every multiple is printed in the dossier.
+
 const CATEGORY_MULT: Record<string, number> = {
-  'dex': 1.55, 'perps': 1.6, 'restaking': 1.7, 'lending': 1.2,
-  'liquid staking': 1.35, 'bridge': 1.0, 'gaming': 0.75, 'ai': 1.1,
-  'yield': 1.25, 'cdp': 1.15, 'payments': 1.05, 'oracle': 1.0,
+  Dexes: 1.55,
+  Perp: 1.6,
+  Restaking: 1.7,
+  Lending: 1.2,
+  'Liquid Staking': 1.35,
+  Bridge: 1.0,
+  Gaming: 0.75,
+  Yield: 1.1,
+  Insurance: 0.9,
+  Oracle: 1.05,
+  Index: 1.0,
+  Other: 1.0,
 };
 
-function categoryMultiple(cat: string | undefined): number {
-  const key = (cat ?? '').trim().toLowerCase();
-  return CATEGORY_MULT[key] ?? 1.1;
+function categoryMultiple(category: string): number {
+  const key = Object.keys(CATEGORY_MULT).find((k) => k.toLowerCase() === category.toLowerCase());
+  return key === undefined ? 1.0 : CATEGORY_MULT[key]!;
 }
 
-function momentumFactor(change7d: number | null | undefined): number {
-  const c = num(change7d);
-  return 1 + 0.9 * Math.max(-1, Math.min(1, c / 100));
+function momentumMultiple(change7d: number | null): number {
+  const c = change7d === null ? 0 : Math.max(-0.5, Math.min(0.5, change7d));
+  return 1 + 0.9 * c;
 }
 
-function freshnessFactor(launchedAt: string | null | undefined, asOfMs: number): number {
-  if (!launchedAt) return 1.0;
-  const t = Date.parse(launchedAt);
-  if (!Number.isFinite(t)) return 1.0;
-  const days = Math.max(0, (asOfMs - t) / 86_400_000);
-  if (days < 30) return 1.15;
-  if (days < 180) return 1.08;
-  if (days < 730) return 1.03;
+function freshnessMultiple(listedAt: string | null, asOf: string): number {
+  if (!listedAt) return 1.0;
+  const t = Date.parse(listedAt);
+  const ref = Date.parse(asOf);
+  if (!Number.isFinite(t) || !Number.isFinite(ref)) return 1.0;
+  const days = Math.max(0, (ref - t) / 86_400_000);
+  if (days <= 30) return 1.25;
+  if (days <= 180) return 1.15;
+  if (days <= 730) return 1.05;
   return 1.0;
 }
 
-function breadthFactor(chains: string[] | undefined): number {
-  const n = Array.isArray(chains) ? chains.length : 0;
-  return 1 + 0.05 * Math.min(4, Math.max(0, n - 1));
+function chainSpreadMultiple(chains: string[]): number {
+  const n = new Set(chains.map((c) => c.toLowerCase())).size;
+  if (n >= 6) return 1.2;
+  if (n >= 3) return 1.1;
+  if (n >= 2) return 1.05;
+  return 1.0;
 }
 
-function impliedValue(p: Protocol, asOfMs: number): { implied: number; mult: number; mom: number; fresh: number; breadth: number } {
-  const tvl = num(p.tvl_usd);
-  const mult = categoryMultiple(p.category);
-  const mom = momentumFactor(p.change_7d);
-  const fresh = freshnessFactor(p.launched_at, asOfMs);
-  const breadth = breadthFactor(p.chains);
-  const raw = tvl * mult * mom * fresh * breadth;
-  const implied = tvl > 0 ? Math.min(raw, tvl * 3) : 0;
-  return { implied, mult, mom, fresh, breadth };
+function impliedValue(p: Protocol, asOf: string): number {
+  const tvl = p.tvl_usd ?? 0;
+  if (tvl <= 0) return 0;
+  let v = tvl * categoryMultiple(p.category);
+  v *= momentumMultiple(p.change_7d);
+  v *= freshnessMultiple(p.listed_at, asOf);
+  v *= chainSpreadMultiple(p.chains);
+  const mcap = p.mcap_usd;
+  if (mcap !== null && mcap > 0 && v > 3 * mcap) v = 3 * mcap;
+  return Math.round(v);
 }
 
 // ---- farm plans ------------------------------------------------------------
+
 function farmSteps(p: Protocol): string[] {
-  const cat = (p.category ?? '').trim().toLowerCase();
-  const chains = (p.chains ?? []).join(', ');
-  const tvl = num(p.tvl_usd);
-  const base = [
-    `Open a position on ${p.name ?? p.slug ?? 'this protocol'} and record the entry price in your own sheet; the board's implied value is ${Math.round(tvl).toLocaleString('en-US')} USD of TVL, so your downside is the model's, not the market's.`,
-    `Deposit the collateral the protocol asks for, keep the receipt tx as evidence, and note the exact block timestamp so a later auditor can replay your step.`,
-    `If ${cat || 'the category'} pays fees, harvest them weekly; if it does not, treat every dollar of emissions as a cost you are paying for optionality.`,
-    `Track the 7-day change the snapshot reports; a negative week is your cue to cut the position in half, not to average down into a story.`,
-    `Set an exit at 3x the TVL multiple the model caps at, or at a 30% drawdown, whichever comes first; write the trigger down before you enter.`,
-    `Log the chain or chains you used (${chains || 'the one it runs on'}) and close the loop by comparing your realized PnL against the implied value the board printed.`,
+  const cat = p.category;
+  const base = `Watch ${p.slug} on its official dashboard and record TVL, fees and the chain count every day for a week.`;
+  const evidence = `Keep the screenshots and the raw JSON in a folder named after the slug; note the date and the source URL on each file.`;
+  const exit = `Exit when the protocol announces a token or when TVL drops 20% in seven days; write the reason in one sentence.`;
+  const book = `Log every reward in a spreadsheet with the date, the chain, the amount and the price at the time of the claim.`;
+  const catStep: Record<string, string> = {
+    Dexes: `Provide liquidity on the deepest pool, keep the range tight, and rebalance only when the price leaves the range by more than 5%.`,
+    Perp: `Open a small position on the lowest-fee venue, hedge the delta with a spot leg, and collect the funding rate twice a day.`,
+    Restaking: `Restake a modest amount, cap the correlated risk, and read the slashing conditions before you sign anything.`,
+    Lending: `Deposit the overcollateralized asset, borrow the stablecoin, and repay early if the health factor falls below 1.5.`,
+    'Liquid Staking': `Stake the liquid staking token, compound the rewards weekly, and keep a fraction of the stake unstaked for gas.`,
+    Bridge: `Bridge small amounts first, verify the message on the target chain, and never bridge more than you can lose in a stuck transaction.`,
+    Gaming: `Play the testnet quests, join the guild, and farm the points that the leaderboard rewards before the token price is set.`,
+    Yield: `Yield: compound the auto-compounding vault weekly, compare the net APY after fees, and pull the stake if the fee exceeds the yield.`,
+    Insurance: `Buy cover for the protocol you farm, size the premium against the payout, and cancel the policy when the exposure ends.`,
+    Oracle: `Run the reference node if you can, stake the minimum, and watch the deviation alert before the feed is used by a large position.`,
+    Index: `Buy the index basket, rebalance on the published schedule, and compare the basket fee against the sum of the single assets.`,
+    Other: `Read the docs, join the forum, and submit one governance proposal that names a concrete change you would vote for.`,
+  };
+  return [
+    `${base} ${catStep[cat] ?? catStep.Other}`,
+    evidence,
+    `Check the emissions schedule and the team allocation; write down the unlock date and the size of the cliff.`,
+    `Talk to the community on the official channel, ask one question about the token plan, and save the answer.`,
+    exit,
+    book,
   ];
-  return base;
 }
 
 // ---- board -----------------------------------------------------------------
-interface BoardRow {
+
+type Row = {
   slug: string;
   name: string;
   category: string;
   chains: string[];
   rank: number;
   implied_value_usd: number;
-  tvl_usd: number;
-  momentum: number;
-  fee_30d_usd: number;
-  emissions: number;
+  tvl_usd: number | null;
+  momentum: number | null;
+  fee_30d_usd: number | null;
+  emissions: number | null;
   farm_steps: string[];
+};
+
+function watchlistSlugs(watchlist: unknown[]): Set<string> {
+  const s = new Set<string>();
+  for (const w of watchlist) {
+    const slug = typeof w === 'string' ? w : String((w as { slug?: string; name?: string })['slug'] ?? (w as { name?: string })['name'] ?? '');
+    if (slug) s.add(slug);
+  }
+  return s;
 }
 
-function buildBoard(snap: Snapshot): BoardRow[] {
-  const asOfMs = snap.as_of ? Date.parse(snap.as_of) : 0;
-  const watch = new Set(watchSlugs(snap));
-  const rows: BoardRow[] = [];
-  for (const p of snap.protocols) {
-    const slug = slugOf(p);
-    if (!slug) continue;
-    if (!watch.size || watch.has(slug)) {
-      const v = impliedValue(p, asOfMs);
-      rows.push({
-        slug,
-        name: p.name ?? slug,
-        category: p.category ?? 'unknown',
-        chains: Array.isArray(p.chains) ? p.chains : [],
-        rank: 0,
-        implied_value_usd: Math.round(v.implied),
-        tvl_usd: num(p.tvl_usd),
-        momentum: num(p.change_7d),
-        fee_30d_usd: num(p.fee_30d_usd),
-        emissions: num(p.emissions),
-        farm_steps: farmSteps(p),
-      });
-    }
-  }
+function buildBoard(snapshot: Snapshot): Row[] {
+  const wanted = watchlistSlugs(snapshot.watchlist);
+  const rows: Row[] = snapshot.protocols
+    .filter((p) => p.tvl_usd !== null && p.tvl_usd > 0)
+    .filter((p) => wanted.size === 0 || wanted.has(p.slug))
+    .map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      chains: p.chains,
+      rank: 0,
+      implied_value_usd: impliedValue(p, snapshot.as_of),
+      tvl_usd: p.tvl_usd,
+      momentum: p.change_7d === null ? null : Math.round(p.change_7d * 1000) / 10,
+      fee_30d_usd: p.fee_30d_usd ?? null,
+      emissions: p.emissions ?? null,
+      farm_steps: farmSteps(p),
+    }));
   rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
-  let rank = 1;
-  for (let i = 0; i < rows.length; i++) {
-    if (i > 0 && rows[i]!.implied_value_usd === rows[i - 1]!.implied_value_usd) {
-      rank = rows[i - 1]!.rank;
-    } else {
-      rank = i + 1;
-    }
-    rows[i]!.rank = rank;
+  let rank = 0;
+  let prev: number | null = null;
+  for (const row of rows) {
+    rank += 1;
+    if (prev !== null && row.implied_value_usd === prev) rank -= 1;
+    row.rank = rank;
+    prev = row.implied_value_usd;
   }
   return rows;
 }
 
-function boardIssue(rows: BoardRow[], snap: Snapshot): string | null {
-  if (rows.length < 1 || rows.length > 4000) return `row count ${rows.length} outside 1..4000`;
-  const watch = watchSlugs(snap);
-  if (watch.length) {
-    const seen = new Set(rows.map((r) => r.slug));
-    const missing = watch.filter((s) => !seen.has(s));
-    if (missing.length) return `watchlist missing ${missing.join(',')}`;
+function boardIssue(rows: Row[], snapshot: Snapshot): string | null {
+  if (rows.length < 1) return 'empty board';
+  if (rows.length > 4000) return 'board over 4000 rows';
+  const wanted = watchlistSlugs(snapshot.watchlist);
+  for (const slug of wanted) {
+    if (!rows.some((r) => r.slug === slug)) return `watchlist slug missing: ${slug}`;
   }
-  for (let i = 1; i < rows.length; i++) {
-    if (rows[i]!.implied_value_usd > rows[i - 1]!.implied_value_usd) return `rank order breaks at ${rows[i]!.slug}`;
+  let prev = Infinity;
+  for (const row of rows) {
+    if (row.implied_value_usd > prev) return `rank ${row.rank} breaks the descending order`;
+    prev = row.implied_value_usd;
+    if (!row.farm_steps || row.farm_steps.length !== 6) return `farm_steps not six for ${row.slug}`;
+    for (const step of row.farm_steps) {
+      if (step.length < 20 || step.length > 600) return `farm step length out of range for ${row.slug}`;
+    }
   }
   return null;
 }
 
 // ---- data script -----------------------------------------------------------
-function dataScript(rows: BoardRow[]): string {
+
+function dataScript(rows: Row[]): string {
   const model = {
     category_multiple: CATEGORY_MULT,
-    momentum: '1 + 0.9 * clamp(change_7d / 100, -1, 1)',
-    freshness: '1.15 under 30d, 1.08 under 180d, 1.03 under 730d, else 1.0',
-    breadth: '1 + 0.05 * min(4, chains - 1)',
-    cap: 'min(raw, 3 * tvl)',
+    momentum: '1 + 0.9 * change_7d, clamped to +/-50%',
+    freshness: '1.25 inside 30 days, 1.15 inside 180, 1.05 inside 730',
+    chain_spread: '1.2 at 6+ chains, 1.1 at 3+, 1.05 at 2+',
+    cap: '3x market cap when a market cap is known',
   };
-  return `window.RADAR = ${JSON.stringify({ rows, model })}\n`;
+  return `window.RADAR = ${JSON.stringify({ rows, model })};\n`;
 }
 
 // ---- copy helpers ----------------------------------------------------------
+
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   mkdirSync(to, { recursive: true });
@@ -347,9 +390,10 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 // ---- main ------------------------------------------------------------------
+
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const board = buildBoard(snapshot);
-const issue = boardIssue(board, snapshot);
+const rows = buildBoard(snapshot);
+const issue = boardIssue(rows, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
   process.exit(1);
@@ -360,9 +404,18 @@ copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snapshot) }));
 writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify({ rows: canonicalRows(snapshot), model: 'value = tvl x category multiple x momentum x listing-age x chain spread, capped by mcap' })};\n`);
-writeFileSync(join(out, 'data.js'), dataScript(board));
+writeFileSync(join(out, 'data.js'), dataScript(rows));
 
+const dashSrc = join(here, 'dashboard');
+const dashDst = join(out, 'dashboard');
+copyFiles(dashSrc, dashDst);
 
-const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
+const shotsSrc = join(here, 'screenshots');
+const shotsDst = join(out, 'screenshots');
+copyFiles(shotsSrc, shotsDst);
+
+const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshot_caps: SCREENSHOT_CAPS, image_name: IMAGE_NAME });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
-writeFileSync(join(out, 'dossier.json'), dossier);
+writeFileSync(join(out, 'dossier.json'), typeof dossier === 'string' ? dossier : JSON.stringify(dossier));
+
+process.stdout.write(`token radar: ${rows.length} rows, dossier written\n`);

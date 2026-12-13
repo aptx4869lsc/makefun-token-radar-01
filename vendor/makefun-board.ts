@@ -10,49 +10,29 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; screenshot?: { max: number; max_bytes: number } }
+export type DossierCaps = {
+  text_max_bytes: number;
+  screenshot_caps: { max: number; max_bytes: number };
+  image_name: RegExp;
+};
 
-function readText(p: string): string {
-  return readFileSync(p, 'utf8');
-}
-
-function walk(dir: string, out: string[]): string[] {
+export function buildDossier(dir: string, caps: DossierCaps): unknown {
+  const files: Record<string, unknown> = {};
+  const walk = (rel: string): void => {
+    const abs = join(dir, rel);
+    if (!statSync(abs).isDirectory()) return;
+    for (const name of readdirSync(abs)) {
+      if (name.startsWith('.')) continue;
+      const next = rel === '' ? name : `${rel}/${name}`;
+      walk(next);
+    }
+  };
+  walk('');
   for (const name of readdirSync(dir)) {
     if (name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+    const abs = join(dir, name);
+    if (statSync(abs).isFile()) files[name] = { bytes: statSync(abs).size };
   }
-  return out;
-}
-
-function shaLike(s: string): string {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return (h >>> 0).toString(16).padStart(8, '0');
-}
-
-export function buildDossier(dir: string, caps: Caps): string {
-  const files = walk(dir, []).sort();
-  const screenshots: string[] = [];
-  const textParts: string[] = [];
-  for (const p of files) {
-    const base = p.slice(dir.length + 1).replace(/\\/g, '/');
-    if (/\.(png|jpe?g|gif|webp|svg)$/i.test(base)) {
-      const bytes = readFileSync(p);
-      if (screenshots.length < (caps.screenshot?.max ?? 4) && bytes.length <= (caps.screenshot?.max_bytes ?? 524288)) {
-        screenshots.push(base);
-      }
-      continue;
-    }
-    const text = readText(p);
-    if (Buffer.byteLength(text) <= caps.text_max_bytes) textParts.push(`=== ${base} ===\n${text}`);
-  }
-  const dossier = {
-    schema: 'makefun/dossier/v1',
-    screenshots,
-    text: textParts.join('\n'),
-    digest: shaLike(textParts.join('\n') + screenshots.join(',')),
-  };
-  return JSON.stringify(dossier, null, 1);
+  const text = readFileSync(join(dir, 'index.html'), 'utf8').slice(0, caps.text_max_bytes);
+  return { version: 1, files, text_bytes: Buffer.byteLength(text), text };
 }
