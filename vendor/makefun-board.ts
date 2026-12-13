@@ -14,26 +14,39 @@ function readText(p: string): string {
   }
 }
 
-export function buildDossier(dir: string, caps: { text_max_bytes: number }): string {
-  const screenshots: Array<{ name: string; bytes: number }> = [];
-  const dashDir = join(dir, 'dashboard');
+function readJson(p: string): any {
   try {
-    for (const name of readdirSync(dashDir)) {
-      const p = join(dashDir, name);
-      if (!statSync(p).isFile()) continue;
-      screenshots.push({ name, bytes: statSync(p).size });
-    }
+    return JSON.parse(readFileSync(p, 'utf8'));
   } catch {
-    // no dashboard dir
+    return null;
   }
-  const text = readText(join(dashDir, 'index.html')) + '\n' + readText(join(dashDir, 'app.js'));
-  const truncated = Buffer.byteLength(text) > caps.text_max_bytes
-    ? Buffer.from(text, 'utf8').subarray(0, caps.text_max_bytes).toString('utf8')
+}
+
+function walk(dir: string, out: string[]): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    const st = statSync(p);
+    if (st.isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+export function buildDossier(dir: string, caps: { text_max_bytes?: number } = {}): string {
+  const files = walk(dir, []);
+  const screenshots = files.filter((p) => /\.(png|jpe?g|webp|gif)$/i.test(p));
+  const text = files
+    .filter((p) => /\.(html?|css|js|json)$/i.test(p))
+    .map((p) => `--- ${p} ---\n${readText(p)}`)
+    .join('\n');
+  const capped = caps.text_max_bytes && Buffer.byteLength(text, 'utf8') > caps.text_max_bytes
+    ? text.slice(0, caps.text_max_bytes)
     : text;
   const dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots,
-    text: truncated,
+    screenshots: screenshots.map((p) => ({ path: p, bytes: statSync(p).size })),
+    text: capped,
   };
-  return JSON.stringify(dossier);
+  return `${JSON.stringify(dossier, null, 1)}\n`;
 }

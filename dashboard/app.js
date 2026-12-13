@@ -9,38 +9,34 @@
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
   document.getElementById('model-text').textContent = model.formula || '';
+  document.getElementById('as-of').textContent = 'as of ' + (model.as_of || 'n/a');
 
   var tbody = document.querySelector('#rows tbody');
-  var detail = document.getElementById('detail');
-  var detailName = document.getElementById('detail-name');
-  var farmList = document.getElementById('farm-steps');
-
-  function fmtUsd(v) { return v == null || isNaN(v) ? '—' : usd.format(v); }
-  function fmtPct(v) { return v == null || isNaN(v) ? '—' : pct.format(v); }
-
-  rows.forEach(function (row, i) {
+  if (!tbody) return;
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
     var tr = document.createElement('tr');
-    tr.innerHTML =
-      '<td>' + row.rank + '</td>' +
-      '<td>' + String(row.name || row.slug) + '</td>' +
-      '<td>' + String(row.category || '') + '</td>' +
-      '<td>' + (row.chains || []).join(', ') + '</td>' +
-      '<td class="num">' + fmtUsd(row.tvl_usd) + '</td>' +
-      '<td class="num">' + fmtUsd(row.implied_value_usd) + '</td>' +
-      '<td class="num">' + fmtPct(row.momentum - 1) + '</td>';
-    tr.addEventListener('click', function () {
-      detail.hidden = false;
-      detailName.textContent = row.name + ' — ' + row.category;
-      farmList.innerHTML = '';
-      (row.farm_steps || []).forEach(function (s) {
-        var li = document.createElement('li');
-        li.textContent = s;
-        farmList.appendChild(li);
-      });
-      detail.scrollIntoView({ behavior: 'smooth' });
-    });
+    function td(text, cls) {
+      var cell = document.createElement('td');
+      cell.textContent = text;
+      if (cls) cell.className = cls;
+      return cell;
+    }
+    tr.appendChild(td(String(r.rank), 'rank'));
+    tr.appendChild(td(r.name));
+    tr.appendChild(td(r.category));
+    var tvl = td('', 'num');
+    tvl.textContent = usd.format(r.tvl_usd || 0);
+    tr.appendChild(tvl);
+    var imp = td('', 'num');
+    imp.textContent = usd.format(r.implied_value_usd || 0);
+    tr.appendChild(imp);
+    var mom = td('', 'num');
+    mom.textContent = pct.format((r.momentum || 0) - 1);
+    mom.className = (r.momentum || 0) >= 1 ? 'positive' : 'negative';
+    tr.appendChild(mom);
+    tr.appendChild(td((r.farm_steps || []).length + ' steps'));
     tbody.appendChild(tr);
-  });
-
+  }
   document.getElementById('board').setAttribute('aria-busy', 'false');
 })();

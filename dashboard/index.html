@@ -10,21 +10,15 @@
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true">
   <h1>Token Radar</h1>
-  <p class="lede">Pre-token protocols priced by one transparent formula, ranked by implied value.</p>
-  <section id="model" aria-label="Model">
-    <h2>Model</h2>
-    <p id="model-text">Loading model…</p>
-  </section>
-  <table id="rows" aria-label="Ranked board">
+  <p id="model-text" class="model"></p>
+  <p id="as-of" class="muted"></p>
+  <table id="rows">
+    <caption>The ranked board, highest implied value first</caption>
     <thead>
-      <tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Chains</th><th>TVL</th><th>Implied</th><th>Momentum</th></tr>
+      <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">TVL</th><th scope="col">Implied</th><th scope="col">Momentum</th><th scope="col">Farm</th></tr>
     </thead>
     <tbody></tbody>
   </table>
-  <section id="detail" aria-label="Detail" hidden>
-    <h2 id="detail-name"></h2>
-    <ol id="farm-steps"></ol>
-  </section>
 </main>
 <script src="data.js"></script>
 <script src="app.js"></script>
