@@ -10,40 +10,42 @@
   var modelLine = document.getElementById('model-line');
   var farm = document.getElementById('farm');
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+  var body = app ? app.tBodies[0] : null;
+  if (!body) return;
 
-  if (modelLine) modelLine.textContent = 'Model: ' + DATA.model;
+  function money(n) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    return usd.format(n);
+  }
 
-  function money(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : usd.format(v); }
-  function momentum(v) { return v === null || v === undefined || Number.isNaN(v) ? '—' : pct.format(v / 100); }
-
-  var tbody = app.querySelector('tbody');
   DATA.rows.forEach(function (row) {
     var tr = document.createElement('tr');
-    tr.dataset.slug = row.slank || row.slug;
+    tr.dataset.slug = row.slug;
     tr.innerHTML =
       '<td class="num">' + row.rank + '</td>' +
-      '<td>' + row.name + '</td>' +
+      '<td><strong>' + row.name + '</strong><div class="muted">' + row.slug + '</div></td>' +
       '<td>' + row.category + '</td>' +
-      '<td>' + row.chains.join(', ') + '</td>' +
       '<td class="num">' + money(row.implied_value_usd) + '</td>' +
       '<td class="num">' + money(row.tvl_usd) + '</td>' +
-      '<td class="num' + (row.momentum < 0 ? ' neg' : '') + '">' + momentum(row.momentum) + '</td>';
-    tr.addEventListener('click', function () { select(row, tr); });
-    tbody.appendChild(tr);
+      '<td class="num">' + (row.momentum * 100).toFixed(1) + '%</td>';
+    tr.addEventListener('click', function () { show(row); });
+    body.appendChild(tr);
   });
 
-  function select(row, tr) {
-    var all = app.querySelectorAll('tr');
-    all.forEach(function (r) { r.setAttribute('aria-selected', 'false'); });
-    tr.setAttribute('aria-selected', 'true');
-    document.getElementById('detail-name').textContent = row.name + ' — ' + row.category;
-    farm.innerHTML = '';
-    row.farm_steps.forEach(function (step) {
-      var li = document.createElement('li');
-      li.textContent = step;
-      farm.appendChild(li);
-    });
-    detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  function show(row) {
+    detail.innerHTML =
+      '<h2>' + row.name + ' <span class="muted">(' + row.slug + ')</span></h2>' +
+      '<p class="muted">' + row.category + ' · chains: ' + row.chains.join(', ') + '</p>' +
+      '<p>Implied value ' + money(row.implied_value_usd) + ' on TVL ' + money(row.tvl_usd) +
+      ' · momentum ' + (row.momentum * 100).toFixed(1) + '% · fees 30d ' + money(row.fee_30d_usd) +
+      ' · emissions ' + money(row.emissions) + '</p>';
+    farm.innerHTML = '<h3>The farm plan</h3><ol>' +
+      row.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') +
+      '</ol>';
   }
+
+  if (modelLine && DATA.model) {
+    modelLine.textContent = 'implied = tvl × category multiple × momentum × freshness × chain spread, capped at 3 × tvl · as of ' + DATA.model.as_of;
+  }
+  if (DATA.rows[0]) show(DATA.rows[0]);
 })();

@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. A lending protocol with $100M TVL and flat momentum lands near $120M implied.
-2. A restaking protocol with $20M TVL and +30% momentum hits the 3x cap.
-3. A gaming protocol with falling TVL is priced below its TVL, not above it.
+1. A Restaking row with a small TVL is capped at 3x TVL; the multiple never lifts it past that.
+2. A Gaming row's 0.75 multiple means it needs a TVL three times a Dexes row to rank level.
+3. A protocol listed 400 days ago gets 1.0 freshness, so only momentum and spread can move it.
