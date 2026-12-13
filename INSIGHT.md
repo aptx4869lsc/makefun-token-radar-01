@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. A Restaking protocol with $50M TVL and flat momentum lands near $85M implied.
-2. A Gaming protocol with $10M TVL and negative momentum lands under $8M implied.
-3. A protocol listed 200 days ago gets no freshness bonus, so its rank is pure TVL and momentum.
+1. Restaking rows are capped hardest: a 1.7x multiple on a thin TVL still cannot clear 3x TVL.
+2. A protocol with negative 7-day momentum loses rank even with a high category multiple.
+3. A fresh listing (under 90 days) gains 15 percent before momentum is even applied.

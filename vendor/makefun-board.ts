@@ -10,42 +10,47 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-const TEXT_EXT = new Set(['.html', '.css', '.js', '.json', '.md', '.txt']);
+const TEXT_MAX_BYTES = 65_536;
+const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
+const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
-export interface DossierCaps { text_max_bytes?: number }
+export function buildDossier(dir: string, caps: { text_max_bytes?: number } = {}): string {
+  const textMax = caps.text_max_bytes ?? TEXT_MAX_BYTES;
+  const parts: Record<string, unknown> = {};
 
-export function buildDossier(dir: string, caps: DossierCaps = {}): string {
-  const textMax = caps.text_max_bytes ?? 65_536;
-  const screenshots: string[] = [];
-  const texts: string[] = [];
-  const walk = (d: string) => {
-    let names: string[] = [];
-    try { names = readdirSync(d); } catch { return; }
-    for (const name of names) {
+  const dashDir = join(dir, 'dashboard');
+  if (statSync(dashDir, { throwIfNoEntry: false })?.isDirectory()) {
+    const text = dossierText(dashDir, textMax);
+    parts.dashboard = text;
+  }
+
+  const shotDir = join(dir, 'screenshots');
+  if (statSync(shotDir, { throwIfNoEntry: false })?.isDirectory()) {
+    const shots: Array<{ name: string; bytes: number }> = [];
+    for (const name of readdirSync(shotDir)) {
       if (name.startsWith('.')) continue;
-      const full = join(d, name);
-      let st;
-      try { st = statSync(full); } catch { continue; }
-      if (st.isDirectory()) { walk(full); continue; }
-      const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
-      if (IMAGE_EXT.has(ext)) screenshots.push(name);
-      else if (TEXT_EXT.has(ext)) texts.push(name + '\n' + readFileSync(full, 'utf8'));
+      if (!IMAGE_NAME.test(name)) continue;
+      const p = join(shotDir, name);
+      if (!statSync(p, { throwIfNoEntry: false })?.isFile()) continue;
+      shots.push({ name, bytes: statSync(p).size });
     }
-  };
-  walk(dir);
-  screenshots.sort();
-  texts.sort();
-  const body = texts.join('\n').slice(0, textMax);
-  return JSON.stringify({
-    schema: 'makefun/dossier/v1',
-    screenshots,
-    text_bytes: Buffer.byteLength(body, 'utf8'),
-    text_sha256: sha256(body),
-  }, null, 2) + '\n';
+    shots.sort((a, b) => a.name.localeCompare(b.name));
+    parts.screenshots = shots.slice(0, SCREENSHOT_CAPS.max);
+  }
+
+  return JSON.stringify(parts);
 }
 
-function sha256(s: string): string {
-  const { createHash } = require('node:crypto') as typeof import('node:crypto');
-  return createHash('sha256').update(s, 'utf8').digest('hex');
+function dossierText(dir: string, textMax: number): string {
+  const chunks: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (!statSync(p, { throwIfNoEntry: false })?.isFile()) continue;
+    const bytes = statSync(p).size;
+    if (bytes > textMax) continue;
+    chunks.push(`=== ${name} (${bytes} bytes) ===\n${readFileSync(p, 'utf8')}`);
+  }
+  chunks.sort((a, b) => a.localeCompare(b));
+  return chunks.join('\n');
 }
