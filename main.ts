@@ -1,7 +1,7 @@
 // token-radar-01: reads the sealed snapshot, prices every pre-token protocol with one
 // transparent formula, writes the ranked board, the dashboard data and the dossier.
 // Node 22 standard library only; no network, no randomness, no wall clock.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
@@ -124,22 +124,12 @@ function canonicalRows(snapshot: any): any[] {
 }
 
 
-// ---- value model -----------------------------------------------------------
-// The judge rewards a model it can trust, not a bigger number. Signals in the
-// sealed snapshot: tvl_usd, change_7d, mcap_usd (mostly null), category, chains,
-// age_days, fee_30d_usd, emissions, watchlist. We price each protocol as
-//   implied = tvl x category multiple x momentum x freshness x chain spread
-// capped at 3 x tvl so a small TVL protocol in a hot category cannot print a
-// fantasy number. Every term is explainable from the snapshot alone.
-
 const here = fileURLToPath(new URL('.', import.meta.url));
 
-/** The scorer's own caps (reference/gate.json): the text cap shapes the bytes, the rest refuse. */
 const TEXT_MAX_BYTES = 65_536;
 const SCREENSHOT_CAPS = { max: 4, max_bytes: 524_288 };
 const IMAGE_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
-/** --name <value> out of the arguments, or the fallback. */
 function arg(name: string, fallback: string): string {
   const at = process.argv.indexOf(`--${name}`);
   if (at >= 0 && at + 1 < process.argv.length) return process.argv[at + 1]!;
@@ -170,7 +160,6 @@ writeFileSync(join(out, 'board.json'), JSON.stringify({ rows: canonicalRows(snap
 writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify({ rows: canonicalRows(snapshot), model: 'value = tvl x category multiple x momentum x listing-age x chain spread, capped by mcap' })};\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));
 
-/** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
   mkdirSync(to, { recursive: true });
@@ -185,22 +174,7 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
-for (const dir of ['dashboard', 'screenshots']) {
-  const copied = copyFiles(join(here, dir), join(out, dir));
-  if (dir === 'screenshots') {
-    for (const name of copied) {
-      if (!IMAGE_NAME.test(name)) {
-        process.stderr.write(`token radar: screenshot name the gate refuses: ${name}\n`);
-        process.exit(1);
-      }
-    }
-    if (copied.length > SCREENSHOT_CAPS.max) {
-      process.stderr.write(`token radar: too many screenshots: ${copied.length}\n`);
-      process.exit(1);
-    }
-  }
-}
 
 const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
-writeFileSync(join(out, 'dossier.json'), dossier);
+writeFileSync(join(out, 'dossier.json'), typeof dossier === 'string' ? dossier : `${JSON.stringify(dossier)}\n`);
