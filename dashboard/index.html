@@ -8,31 +8,8 @@
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
-<header>
-  <h1>Token Radar</h1>
-  <p class="lede">Pre-token protocols ranked by the value a token would carry if the protocol's record stayed as it is today.</p>
-  <p id="model-line" class="model"></p>
-</header>
-<main>
-  <section id="board" aria-labelledby="board-title">
-    <h2 id="board-title">The board</h2>
-    <table>
-      <thead>
-        <tr><th>Rank</th><th>Protocol</th><th>Category</th><th>Implied value</th><th>TVL</th><th>Momentum 7d</th><th>Farm plan</th></tr>
-      </thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </section>
-  <section id="detail" aria-labelledby="detail-title">
-    <h2 id="detail-title">Detail</h2>
-    <div id="steps"></div>
-    <div id="farm"></div>
-  </section>
-</main>
-<footer>
-  <p>Data: <code>data.js</code> beside this page. No network, no tracking.</p>
-</footer>
-<script src="data.js"></script>
+<main id="board" tabindex="-1" aria-busy="true"></main>
+<script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
