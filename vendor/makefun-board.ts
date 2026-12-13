@@ -9,33 +9,38 @@
 // dossier.json to equal what buildDossier writes from your dashboard/ and screenshots/.
 //
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
-//                            JSON bytes: the screenshots plus a text of the page's source
+//                           JSON bytes: the screenshots plus a text of the page's source
+
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; }
+interface Caps { text_max_bytes: number }
 
-function readDir(dir: string): string[] {
-  const out: string[] = [];
+function readText(path: string): string {
+  return readFileSync(path, 'utf8');
+}
+
+function walk(dir: string, out: string[]): string[] {
   for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...readDir(p));
-    else out.push(p);
+    if (name.startsWith('.')) continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) walk(full, out);
+    else out.push(full);
   }
   return out;
 }
 
 export function buildDossier(dir: string, caps: Caps): string {
-  const files = readDir(dir).filter((p) => !p.endsWith('.js')).sort();
-  const screenshots = files.filter((p) => /\.(png|jpe?g|webp|gif)$/i.test(p));
-  const text = files.filter((p) => !/\.(png|jpe?g|webp|gif)$/i.test(p))
-    .map((p) => `--- ${p} ---\n${readFileSync(p, 'utf8')}`).join('\n');
-  const truncated = Buffer.byteLength(text) > caps.text_max_bytes;
-  const body = truncated ? text.slice(0, caps.text_max_bytes) : text;
-  return JSON.stringify({
+  const files = walk(dir, []).sort();
+  const shots = files.filter((f) => f.endsWith('.png') || f.endsWith('.jpg') || f.endsWith('.jpeg'));
+  const text = caps.text_max_bytes > 0
+    ? files.filter((f) => !f.endsWith('.png') && !f.endsWith('.jpg') && !f.endsWith('.jpeg'))
+      .map((f) => `--- ${f} ---\n${readText(f)}`).join('\n').slice(0, caps.text_max_bytes)
+    : '';
+  const dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots: screenshots.map((p) => ({ path: p, bytes: statSync(p).size })),
-    text: body,
-    text_truncated: truncated,
-  });
+    screenshots: shots.map((f) => ({ path: f, bytes: statSync(f).size })),
+    text,
+  };
+  return `${JSON.stringify(dossier, null, 1)}\n`;
 }

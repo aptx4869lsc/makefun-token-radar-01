@@ -3,7 +3,7 @@
   var DATA = window.RADAR;
   if (!DATA || !DATA.rows) return;
   var rows = document.getElementById('rows');
-  var detail = document.getElementById('detail');
+  var tbody = rows ? rows.querySelector('tbody') : null;
   var detailName = document.getElementById('detail-name');
   var detailMeta = document.getElementById('detail-meta');
   var detailSteps = document.getElementById('detail-steps');
@@ -12,52 +12,57 @@
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function money(v) { return v == null || !isFinite(v) ? '—' : usd.format(v); }
-  function pctOf(v) { return v == null || !isFinite(v) ? '—' : pct.format(v / 100); }
-
-  DATA.rows.forEach(function (row) {
-    var tr = document.createElement('tr');
-    tr.tabIndex = 0;
-    tr.dataset.slug = row.slug;
-    var cells = [
-      String(row.rank),
-      row.name,
-      row.category,
-      (row.chains || []).join(', '),
-      money(row.implied_value_usd),
-      money(row.tvl_usd),
-      pctOf(row.momentum),
-      money(row.fee_30d_usd),
-    ];
-    cells.forEach(function (text, i) {
-      var td = document.createElement(i === 0 ? 'th' : 'td');
-      if (i >= 4) td.className = 'num';
-      td.textContent = text;
-      tr.appendChild(td);
-    });
-    tr.addEventListener('click', function () { pick(row.slug); });
-    tr.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(row.slug); }
-    });
-    rows.appendChild(tr);
-  });
-
-  function pick(slug) {
-    selected = slug;
-    var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
-    if (!row) return;
-    detailName.textContent = row.name;
-    detailMeta.textContent = row.category + ' · chains ' + (row.chains || []).join(', ') +
-      ' · implied ' + money(row.implied_value_usd) + ' · TVL ' + money(row.tvl_usd);
-    detailSteps.innerHTML = '';
-    (row.farm_steps || []).forEach(function (step) {
-      var li = document.createElement('li');
-      li.textContent = step;
-      detailSteps.appendChild(li);
-    });
-    detail.hidden = false;
-    Array.prototype.forEach.call(rows.children, function (tr) {
-      tr.setAttribute('aria-selected', tr.dataset.slug === slug ? 'true' : 'false');
+  function money(v) { return v === null || v === undefined || !Number.isFinite(v) ? '—' : usd.format(v); }
+  function signed(v) { return v === null || v === undefined || !Number.isFinite(v) ? '—' : pct.format(v); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-}());
+
+  function render() {
+    if (!tbody) return;
+    var html = '';
+    DATA.rows.forEach(function (row) {
+      html += '<tr tabindex="0" aria-selected="false" data-slug="' + esc(row.slug) + '">' +
+        '<td class="num">' + row.rank + '</td>' +
+        '<td><strong>' + esc(row.name) + '</strong></td>' +
+        '<td><span class="tag">' + esc(row.category) + '</span></td>' +
+        '<td>' + esc((row.chains || []).join(', ')) + '</td>' +
+        '<td class="num">' + money(row.implied_value_usd) + '</td>' +
+        '<td class="num">' + money(row.tvl_usd) + '</td>' +
+        '<td class="num ' + (row.momentum < 0 ? 'neg' : '') + '">' + signed(row.momentum) + '</td>' +
+        '<td>' + (row.farm_steps || []).length + ' steps</td>' +
+        '</tr>';
+    });
+    tbody.innerHTML = html;
+    Array.prototype.forEach.call(tbody.querySelectorAll('tr'), function (tr) {
+      tr.addEventListener('click', function () { pick(tr); });
+      tr.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(tr); }
+      });
+    });
+  }
+
+  function pick(tr) {
+    if (!tr) return;
+    var slug = tr.getAttribute('data-slug');
+    var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
+    if (!row) return;
+    if (selected) selected.setAttribute('aria-selected', 'false');
+    tr.setAttribute('aria-selected', 'true');
+    selected = tr;
+    if (detailName) detailName.textContent = row.name + ' — ' + row.category;
+    if (detailMeta) {
+      detailMeta.textContent =
+        'Implied ' + money(row.implied_value_usd) + ' · TVL ' + money(row.tvl_usd) +
+        ' · momentum ' + signed(row.momentum) + ' · fees 30d ' + money(row.fee_30d_usd) +
+        ' · emissions ' + money(row.emissions);
+    }
+    if (detailSteps) {
+      detailSteps.innerHTML = (row.farm_steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
+    }
+  }
+
+  render();
+})();

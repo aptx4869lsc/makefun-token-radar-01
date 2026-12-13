@@ -9,12 +9,5 @@ capped at `3 x tvl`.
 - Momentum is the only term that can move a protocol two ranks in a week.
 - Freshness rewards protocols listed inside the last 90 days with 1.15x.
 - Chain spread is a small bonus for multi-chain deployments.
-
-## Three calls a reader can check
-
-1. Restaking rows are capped hard: the multiple is high but the 3x TVL cap
-   keeps the implied value honest.
-2. A protocol with negative 7-day change loses momentum weight, so it falls
-   even if its TVL is large.
-3. Single-chain protocols get no spread bonus, so a large TVL on one chain
-   prices below the same TVL split across three chains.
+- Farm steps are written per category, with the evidence to collect and the
+  exit condition to honour.
