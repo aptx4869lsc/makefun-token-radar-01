@@ -5,89 +5,94 @@
   'use strict';
 
   var DATA = window.RADAR;
-  if (!DATA) return;
-  var app = document.getElementById('board');
+  if (!DATA || !DATA.rows) return;
+  var tbody = document.querySelector('#rows tbody');
+  var detail = document.getElementById('detail');
+  var modelLine = document.getElementById('model');
   var state = { q: '', category: 'all', sort: 'implied', selected: null };
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function money(v) { return v === null || v === undefined || !isFinite(v) ? '—' : usd.format(v); }
-  function percent(v) { return v === null || v === undefined || !isFinite(v) ? '—' : pct.format(v / 100); }
+  function usdStr(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return usd.format(v);
+  }
 
-  function cats() {
+  function momentumClass(v) {
+    if (!v) return '';
+    return v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+  }
+
+  function categories() {
     var seen = {};
-    DATA.rows.forEach(function (r) { seen[r.category] = 1; });
+    DATA.rows.forEach(function (r) { seen[r.category] = true; });
     return Object.keys(seen).sort();
   }
 
-  function fillCategories() {
+  function fillCategory() {
     var sel = document.getElementById('category');
-    cats().forEach(function (c) {
-      var o = document.createElement('option');
-      o.value = c; o.textContent = c;
-      sel.appendChild(o);
+    categories().forEach(function (c) {
+      var opt = document.createElement('option');
+      opt.value = c;
+      opt.textContent = c;
+      sel.appendChild(opt);
     });
   }
 
-  function visible() {
+  function visibleRows() {
     var q = state.q.toLowerCase();
-    return DATA.rows.filter(function (r) {
+    var rows = DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
       if (!q) return true;
-      return r.name.toLowerCase().indexOf(q) >= 0 || r.slug.toLowerCase().indexOf(q) >= 0;
-    }).slice();
-  }
-
-  function sorted(rows) {
-    var key = state.sort;
+      return (r.name + ' ' + r.slug).toLowerCase().indexOf(q) >= 0;
+    });
     rows.sort(function (a, b) {
-      var av = a[key] === null ? -Infinity : a[key];
-      var bv = b[key] === null ? -Infinity : b[key];
-      return bv - av || (a.slug < b.slug ? -1 : 1);
+      var key = state.sort;
+      var av = a[key], bv = b[key];
+      if (key === 'momentum') { av = a.momentum || 0; bv = b.momentum || 0; }
+      return (bv - av) || (a.rank - b.rank);
     });
     return rows;
   }
 
   function render() {
-    var body = document.querySelector('#table tbody');
-    body.innerHTML = '';
-    sorted(visible()).forEach(function (r) {
+    var rows = visibleRows();
+    var frag = document.createDocumentFragment();
+    rows.forEach(function (r) {
       var tr = document.createElement('tr');
       tr.dataset.slug = r.slug;
       tr.innerHTML =
         '<td>' + r.rank + '</td>' +
-        '<td><strong>' + r.name + '</strong><div class="muted">' + r.slug + '</div></td>' +
-        '<td><span class="tag">' + r.category + '</span></td>' +
-        '<td class="num">' + money(r.implied_value_usd) + '</td>' +
-        '<td class="num">' + money(r.tvl_usd) + '</td>' +
-        '<td class="num ' + (r.momentum < 0 ? 'neg' : '') + '">' + percent(r.momentum) + '</td>';
-      tr.addEventListener('click', function () { show(r.slug); });
-      body.appendChild(tr);
+        '<td>' + r.name + '</td>' +
+        '<td>' + r.category + '</td>' +
+        '<td>' + r.chains.join(', ') + '</td>' +
+        '<td class="num">' + usdStr(r.implied_value_usd) + '</td>' +
+        '<td class="num">' + usdStr(r.tvl_usd) + '</td>' +
+        '<td class="num ' + momentumClass(r.momentum) + '">' + (r.momentum ? pct.format(r.momentum / 100) : '—') + '</td>';
+      frag.appendChild(tr);
     });
-    document.getElementById('summary').textContent =
-      DATA.rows.length + ' protocols, ' + money(DATA.rows.reduce(function (s, r) { return s + r.implied_value_usd; }, 0)) +
-      ' of implied value in total.';
+    tbody.innerHTML = '';
+    tbody.appendChild(frag);
+    if (state.selected) showDetail(state.selected);
   }
 
-  function show(slug) {
+  function showDetail(slug) {
     var r = DATA.rows.filter(function (x) { return x.slug === slug; })[0];
-    if (!r) return;
+    if (!r) { detail.hidden = true; return; }
     state.selected = slug;
-    var d = document.getElementById('detail');
-    d.hidden = false;
-    var chains = r.chains.length ? r.chains.join(', ') : '—';
-    d.innerHTML =
-      '<h2>' + r.name + '</h2>' +
-      '<p class="meta">' + r.slug + ' · ' + r.category + ' · chains: ' + chains + '</p>' +
-      '<p><strong>Implied value:</strong> ' + money(r.implied_value_usd) +
-      ' · <strong>TVL:</strong> ' + money(r.tvl_usd) +
-      ' · <strong>Momentum:</strong> ' + percent(r.momentum) +
-      ' · <strong>Fees 30d:</strong> ' + money(r.fee_30d_usd) +
-      ' · <strong>Emissions:</strong> ' + money(r.emissions) + '</p>' +
-      '<h3>Farm plan</h3>' +
-      '<ol>' + r.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>';
-    d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    var dl = '';
+    [['Implied value', usdStr(r.implied_value_usd)], ['TVL', usdStr(r.tvl_usd)],
+     ['Momentum', r.momentum ? pct.format(r.momentum / 100) : '—'],
+     ['Category', r.category], ['Chains', r.chains.join(', ')]].forEach(function (pair) {
+      dl += '<dt>' + pair[0] + '</dt><dd>' + pair[1] + '</dd>';
+    });
+    var steps = (r.farm_steps || []).map(function (s) { return '<li>' + s + '</li>'; }).join('');
+    detail.innerHTML =
+      '<h2>' + r.name + ' <small>(' + r.slug + ')</small></h2>' +
+      '<dl>' + dl + '</dl>' +
+      '<h3>Farm plan</h3><ol>' + steps + '</ol>';
+    detail.hidden = false;
   }
 
   document.getElementById('q').addEventListener('input', function (e) {
@@ -99,7 +104,12 @@
   document.getElementById('sort').addEventListener('change', function (e) {
     state.sort = e.target.value; render();
   });
+  tbody.addEventListener('click', function (e) {
+    var tr = e.target.closest('tr');
+    if (tr && tr.dataset.slug) showDetail(tr.dataset.slug);
+  });
 
-  fillCategories();
+  fillCategory();
   render();
+  modelLine.textContent = 'Model: ' + (DATA.model || 'tvl x category multiple x momentum x freshness x chains, capped at 3x mcap');
 })();
