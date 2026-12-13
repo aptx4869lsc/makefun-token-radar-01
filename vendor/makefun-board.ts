@@ -10,32 +10,46 @@ import { join } from 'node:path';
 export interface DossierCaps {
   text_max_bytes: number;
   screenshots?: { max: number; max_bytes: number };
-  image_name?: RegExp;
 }
 
-function readText(file: string): string {
-  return readFileSync(file, 'utf8');
-}
-
-function walk(dir: string): string[] {
-  const out: string[] = [];
+function walk(dir: string, out: string[]): string[] {
+  if (!exists(dir)) return out;
   for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...walk(p));
+    if (statSync(p).isDirectory()) walk(p, out);
     else out.push(p);
   }
   return out;
 }
 
+function exists(p: string): boolean {
+  try { statSync(p); return true; } catch { return false; }
+}
+
+function isImage(name: string): boolean {
+  return /\.(png|jpe?g|gif|webp|svg)$/i.test(name);
+}
+
 export function buildDossier(dir: string, caps: DossierCaps): string {
-  const files = walk(dir);
-  const screenshots = files.filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f));
-  const pages = files.filter((f) => /\.html?$/i.test(f));
-  const text = pages.map(readText).join('\n').slice(0, caps.text_max_bytes);
+  const files = walk(dir, []);
+  const screenshots = files.filter((f) => isImage(f));
+  const text = files.filter((f) => !isImage(f));
+  const shots: string[] = [];
+  for (const f of screenshots.slice(0, caps.screenshots?.max ?? 4)) {
+    const size = statSync(f).size;
+    if (size <= (caps.screenshots?.max_bytes ?? 524_288)) shots.push(f);
+  }
+  const parts: string[] = [];
+  for (const f of text) {
+    const body = readFileSync(f, 'utf8');
+    if (Buffer.byteLength(body) > caps.text_max_bytes) continue;
+    parts.push(`--- ${f} ---\n${body}`);
+  }
   const dossier = {
-    version: 1,
-    screenshots: screenshots.map((f) => ({ path: f, bytes: statSync(f).size })),
-    page_text: text,
+    schema: 'makefun/dossier/v1',
+    screenshots: shots,
+    text: parts.join('\n\n').slice(0, caps.text_max_bytes)
   };
   return JSON.stringify(dossier);
 }

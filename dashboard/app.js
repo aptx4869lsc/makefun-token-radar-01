@@ -11,42 +11,42 @@
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  modelLine.textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
-
-  function usdStr(v) {
-    if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-    return usd.format(v);
-  }
-
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
+  if (modelLine) {
+    modelLine.textContent = 'Model: ' + DATA.model + ' (as of ' + DATA.as_of + ')';
   }
 
   var tbody = app.querySelector('tbody');
-  DATA.rows.forEach(function (r) {
+  var rows = DATA.rows || [];
+  rows.forEach(function (row) {
     var tr = document.createElement('tr');
+    tr.dataset.slug = row.slug;
     tr.innerHTML =
-      '<td>' + r.rank + '</td>' +
-      '<td><strong>' + esc(r.name) + '</strong><br><small>' + esc(r.slug) + '</small></td>' +
-      '<td>' + esc(r.category) + '</td>' +
-      '<td>' + esc((r.chains || []).join(', ')) + '</td>' +
-      '<td class="num">' + usdStr(r.implied_value_usd) + '</td>' +
-      '<td class="num">' + usdStr(r.tvl_usd) + '</td>' +
-      '<td class="num">' + pct.format(r.momentum - 1) + '</td>' +
-      '<td class="num">' + usdStr(r.fee_30d_usd) + '</td>';
-    tr.addEventListener('click', function () { show(r); });
+      '<td class="num">' + row.rank + '</td>' +
+      '<td>' + row.name + '</td>' +
+      '<td>' + row.category + '</td>' +
+      '<td class="num">' + usd(row.implied_value_usd) + '</td>' +
+      '<td class="num">' + usd(row.tvl_usd) + '</td>' +
+      '<td class="num">' + pct((row.momentum - 1) / 100) + '</td>';
+    tr.addEventListener('click', function () { select(row.slug); });
     tbody.appendChild(tr);
   });
 
-  function show(r) {
-    var body = document.getElementById('detail-body');
-    var steps = (r.farm_steps || []).map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
-    body.innerHTML =
-      '<strong>' + esc(r.name) + '</strong> · rank ' + r.rank + ' · implied ' + usdStr(r.implied_value_usd) +
-      '<br>TVL ' + usdStr(r.tvl_usd) + ' · momentum ' + pct.format(r.momentum - 1) +
-      '<br>Emissions ' + usdStr(r.emissions) +
-      '<ol>' + steps + '</ol>';
+  function select(slug) {
+    var picked = null;
+    rows.forEach(function (r) { if (r.slug === slug) picked = r; });
+    if (!picked) return;
+    Array.prototype.forEach.call(tbody.rows, function (r) {
+      r.setAttribute('aria-selected', r.dataset.slug === slug ? 'true' : 'false');
+    });
+    detail.querySelector('h2').textContent = picked.name + ' — ' + picked.category;
+    var list = document.getElementById('farm-steps');
+    list.innerHTML = '';
+    (picked.farm_steps || []).forEach(function (step) {
+      var li = document.createElement('li');
+      li.textContent = step;
+      list.appendChild(li);
+    });
   }
+
+  if (rows.length) select(rows[0].slug);
 })();

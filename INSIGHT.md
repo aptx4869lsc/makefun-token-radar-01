@@ -10,6 +10,7 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking rows sit near the cap: the model says the option is worth three times the TVL, no more.
-2. A Gaming protocol with falling TVL drops fast: the 0.75 multiple and negative momentum compound.
-3. A fresh Dex on three chains gets every bonus: 1.55 x 1.15 x 1.06 is the top of the range.
+1. Restaking protocols carry the highest multiple because the security margin is real, but the
+   cap keeps a small TVL from printing a fantasy number.
+2. A protocol with negative 7-day change loses momentum fast; the model does not average it away.
+3. A protocol listed last week gets the freshness bonus, but only until the 30-day window closes.
