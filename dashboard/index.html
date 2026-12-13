@@ -10,21 +10,22 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p>Pre-token protocols ranked by the value a token would carry if the record stayed as it is.</p>
+  <p>Pre-token protocols, ranked by what a token would be worth if the record stayed as it is.</p>
 </header>
 <main>
   <section id="board" aria-label="Ranked board">
     <table>
-      <caption>The board, ranked by implied value</caption>
+      <caption>The board, highest implied value first</caption>
       <thead>
-        <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Implied</th><th scope="col">TVL</th><th scope="col">Momentum</th></tr>
+        <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Chains</th><th scope="col">Implied value</th><th scope="col">TVL</th><th scope="col">Momentum</th><th scope="col">Fees 30d</th></tr>
       </thead>
-      <tbody></tbody>
+      <tbody id="rows"></tbody>
     </table>
   </section>
-  <section id="detail" aria-label="Farm plan" hidden>
-    <h2>Farm plan</h2>
-    <ol class="steps"></ol>
+  <section id="detail" aria-label="Protocol detail" hidden>
+    <h2 id="detail-name"></h2>
+    <p id="detail-meta"></p>
+    <ol id="detail-steps"></ol>
   </section>
 </main>
 <script src="data.js"></script>
