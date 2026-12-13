@@ -10,82 +10,45 @@
   var modelLine = document.getElementById('model-line');
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
-  function money(n) { return n == null || !isFinite(n) ? '—' : usd.format(n); }
-  function pct(n) {
-    if (n == null || !isFinite(n)) return '—';
-    return (n > 0 ? '+' : '') + (n * 100).toFixed(1) + '%';
+  function fmtUsd(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return usd.format(v);
   }
-  function cls(n) { return n == null || !isFinite(n) ? 'dash' : n >= 0 ? 'pos' : 'neg'; }
 
-  if (modelLine) modelLine.textContent = DATA.model || '';
+  function fmtPct(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return (v * 100).toFixed(1) + '%';
+  }
 
-  var head = document.createElement('table');
-  var thead = document.createElement('thead');
-  var headRow = document.createElement('tr');
-  [['#', 'rank'], ['Protocol', 'name'], ['Category', 'category'], ['Implied', 'implied'], ['TVL', 'tvl'], ['Momentum', 'momentum'], ['Fees 30d', 'fees']].forEach(function (c) {
-    var th = document.createElement('th');
-    th.textContent = c[0];
-    headRow.appendChild(th);
-  });
-  thead.appendChild(headRow);
-  head.appendChild(thead);
-
-  var tbody = document.createElement('tbody');
-  DATA.rows.forEach(function (r) {
-    var tr = document.createElement('tr');
-    tr.dataset.slug = r.slug;
-    function td(text, kind) {
-      var cell = document.createElement('td');
-      cell.textContent = text;
-      if (kind) cell.className = kind;
-      tr.appendChild(cell);
+  function render() {
+    var tbody = app.querySelector('tbody');
+    tbody.innerHTML = '';
+    DATA.rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      tr.innerHTML =
+        '<td>' + r.rank + '</td>' +
+        '<td>' + r.name + '</td>' +
+        '<td>' + r.category + '</td>' +
+        '<td>' + fmtUsd(r.implied_value_usd) + '</td>' +
+        '<td>' + fmtUsd(r.tvl_usd) + '</td>' +
+        '<td>' + fmtPct(r.momentum - 1) + '</td>';
+      tr.addEventListener('click', function () { show(r); });
+      tbody.appendChild(tr);
+    });
+    if (DATA.model && DATA.model.formula) {
+      modelLine.textContent = 'The model: ' + DATA.model.formula + '.';
     }
-    td(String(r.rank), 'rank');
-    td(r.name, 'slug');
-    td(r.category, 'cat');
-    td(money(r.implied_value_usd), 'num');
-    td(money(r.tvl_usd), 'num');
-    var mom = document.createElement('td');
-    mom.textContent = pct(r.momentum);
-    mom.className = 'num ' + cls(r.momentum);
-    tr.appendChild(mom);
-    td(money(r.fee_30d_usd), 'num');
-    tr.addEventListener('click', function () { show(r); });
-    tbody.appendChild(tr);
-  });
-  head.appendChild(tbody);
-  app.appendChild(head);
+  }
 
   function show(r) {
-    if (!detail) return;
-    detail.innerHTML = '';
-    var panel = document.createElement('section');
-    panel.className = 'panel';
-    var h2 = document.createElement('h2');
-    h2.textContent = r.name + ' — rank ' + r.rank;
-    panel.appendChild(h2);
-    var meta = document.createElement('p');
-    meta.className = 'meta';
-    var chains = (r.chains || []).join(', ');
-    meta.textContent = r.category + ' · chains: ' + (chains || '—') + ' · implied ' + money(r.implied_value_usd) + ' · TVL ' + money(r.tvl_usd);
-    panel.appendChild(meta);
-    var tags = document.createElement('p');
-    tags.className = 'meta';
-    (r.chains || []).forEach(function (c) {
-      var tag = document.createElement('span');
-      tag.className = 'tag';
-      tag.textContent = c;
-      tags.appendChild(tag);
-    });
-    panel.appendChild(tags);
-    var steps = document.createElement('ol');
-    steps.className = 'steps';
+    detail.querySelector('#farm-steps').innerHTML = '';
     (r.farm_steps || []).forEach(function (s) {
       var li = document.createElement('li');
       li.textContent = s;
-      steps.appendChild(li);
+      detail.querySelector('#farm-steps').appendChild(li);
     });
-    panel.appendChild(steps);
-    detail.appendChild(panel);
+    detail.scrollIntoView({ behavior: 'smooth' });
   }
+
+  render();
 })();

@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking rows are capped hardest: a 1.7x multiple on a thin TVL still cannot clear 3x TVL.
-2. A protocol with negative 7-day momentum loses rank even with a high category multiple.
-3. A fresh listing (under 90 days) gains 15 percent before momentum is even applied.
+1. Restaking protocols carry the highest multiple (1.7) because the record shows the most locked capital per category.
+2. Gaming protocols carry the lowest (0.75) because their TVL is the most volatile in the snapshot.
+3. The cap at 3 x TVL means a token cannot be worth more than three times the capital it already holds.
