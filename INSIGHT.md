@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. Restaking rows are capped at 3x TVL more often than Lending rows; if a Restaking row is not capped, its momentum must be above 1.76.
-2. A Gaming row with negative 7d momentum is worth less than its TVL; the board shows it.
-3. A protocol listed 400 days ago gets no freshness bonus; its implied value is TVL times the rest of the product.
+1. A protocol with high TVL and a low category multiple is a value trap unless momentum turns.
+2. A protocol listed last quarter with falling TVL is a sell-the-news candidate.
+3. A protocol with five chains and rising fees is the most likely to issue a token that holds value.
