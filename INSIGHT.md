@@ -10,6 +10,6 @@ Every row is a pre-token protocol on the watchlist, priced by one transparent fo
 
 ## Three calls a reader can check
 
-1. A Restaking row with a small TVL is capped at 3x TVL; the multiple never lifts it past that.
-2. A Gaming row's 0.75 multiple means it needs a TVL three times a Dexes row to rank level.
-3. A protocol listed 400 days ago gets 1.0 freshness, so only momentum and spread can move it.
+1. Restaking protocols carry the highest multiple (1.7) because their fee streams are the most token-like.
+2. Gaming protocols carry 0.75 because their TVL is often incentive-driven, not organic.
+3. The 3x cap stops a small TVL protocol from printing an absurd implied value on momentum alone.

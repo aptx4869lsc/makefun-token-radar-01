@@ -5,47 +5,63 @@
   'use strict';
   var DATA = window.RADAR;
   if (!DATA) return;
-  var app = document.getElementById('rows');
-  var detail = document.getElementById('detail');
-  var modelLine = document.getElementById('model-line');
+  var tbody = document.querySelector('#rows tbody');
+  var steps = document.getElementById('steps');
   var farm = document.getElementById('farm');
+  var modelLine = document.getElementById('model-line');
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var body = app ? app.tBodies[0] : null;
-  if (!body) return;
 
-  function money(n) {
-    if (n === null || n === undefined || !isFinite(n)) return '—';
-    return usd.format(n);
+  function fmtUsd(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return usd.format(v);
+  }
+
+  function fmtPct(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return (v > 0 ? '+' : '') + v + '%';
+  }
+
+  if (modelLine && DATA.model) {
+    modelLine.textContent = DATA.model.formula + ' (as_of ' + DATA.model.as_of + ')';
   }
 
   DATA.rows.forEach(function (row) {
     var tr = document.createElement('tr');
     tr.dataset.slug = row.slug;
-    tr.innerHTML =
-      '<td class="num">' + row.rank + '</td>' +
-      '<td><strong>' + row.name + '</strong><div class="muted">' + row.slug + '</div></td>' +
-      '<td>' + row.category + '</td>' +
-      '<td class="num">' + money(row.implied_value_usd) + '</td>' +
-      '<td class="num">' + money(row.tvl_usd) + '</td>' +
-      '<td class="num">' + (row.momentum * 100).toFixed(1) + '%</td>';
-    tr.addEventListener('click', function () { show(row); });
-    body.appendChild(tr);
+    var cells = [
+      String(row.rank),
+      row.name,
+      row.category,
+      row.chains.join(', '),
+      fmtUsd(row.implied_value_usd),
+      fmtUsd(row.tvl_usd),
+      fmtPct(row.momentum),
+      fmtUsd(row.fee_30d_usd),
+    ];
+    cells.forEach(function (text) {
+      var td = document.createElement('td');
+      td.textContent = text;
+      if (text === '—') td.className = 'neg';
+      tr.appendChild(td);
+    });
+    tr.addEventListener('click', function () { select(row); });
+    tbody.appendChild(tr);
   });
 
-  function show(row) {
-    detail.innerHTML =
-      '<h2>' + row.name + ' <span class="muted">(' + row.slug + ')</span></h2>' +
-      '<p class="muted">' + row.category + ' · chains: ' + row.chains.join(', ') + '</p>' +
-      '<p>Implied value ' + money(row.implied_value_usd) + ' on TVL ' + money(row.tvl_usd) +
-      ' · momentum ' + (row.momentum * 100).toFixed(1) + '% · fees 30d ' + money(row.fee_30d_usd) +
-      ' · emissions ' + money(row.emissions) + '</p>';
-    farm.innerHTML = '<h3>The farm plan</h3><ol>' +
-      row.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') +
-      '</ol>';
+  function select(row) {
+    document.querySelectorAll('tr[aria-selected="true"]').forEach(function (el) {
+      el.setAttribute('aria-selected', 'false');
+    });
+    var tr = document.querySelector('tr[data-slug="' + row.slug + '"]');
+    if (tr) tr.setAttribute('aria-selected', 'true');
+    farm.textContent = row.name + ' — ' + row.category + ' — implied ' + fmtUsd(row.implied_value_usd);
+    steps.innerHTML = '';
+    row.farm_steps.forEach(function (step) {
+      var li = document.createElement('li');
+      li.textContent = step;
+      steps.appendChild(li);
+    });
   }
 
-  if (modelLine && DATA.model) {
-    modelLine.textContent = 'implied = tvl × category multiple × momentum × freshness × chain spread, capped at 3 × tvl · as of ' + DATA.model.as_of;
-  }
-  if (DATA.rows[0]) show(DATA.rows[0]);
+  if (DATA.rows.length) select(DATA.rows[0]);
 })();

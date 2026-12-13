@@ -10,22 +10,23 @@
 <a class="skip" href="#board">Skip to the board</a>
 <header>
   <h1>Token Radar</h1>
-  <p id="model-line">The model, stated.</p>
+  <p id="model-line">A transparent value model over the sealed snapshot.</p>
 </header>
 <main>
   <section id="board" aria-labelledby="board-title">
-    <h2 id="board-title">The board</h2>
+    <h2 id="board-title">Ranked board</h2>
     <table id="rows">
-      <caption>Pre-token protocols, ranked by the value the record implies.</caption>
+      <caption>Pre-token protocols, ranked by implied value in USD.</caption>
       <thead>
-        <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Implied</th><th scope="col">TVL</th><th scope="col">Momentum</th></tr>
+        <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Chains</th><th scope="col">Implied</th><th scope="col">TVL</th><th scope="col">Momentum</th><th scope="col">Fees 30d</th></tr>
       </thead>
       <tbody></tbody>
     </table>
   </section>
   <section id="detail" aria-labelledby="detail-title">
     <h2 id="detail-title">Detail</h2>
-    <p id="farm">The farm plan.</p>
+    <p id="farm">Select a row to see the farm plan.</p>
+    <ol id="steps"></ol>
   </section>
 </main>
 <script src="data.js"></script>

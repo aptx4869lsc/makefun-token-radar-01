@@ -12,50 +12,40 @@ export interface DossierCaps {
 }
 
 export interface Dossier {
-  kind: 'makefun/dossier/v1';
-  screenshots: string[];
+  schema: 'makefun/dossier/v1';
+  screenshots: { name: string; bytes: number }[];
   text: string;
 }
 
-function readText(path: string): string {
-  return readFileSync(path, 'utf8');
+function readText(file: string): string {
+  return readFileSync(file, 'utf8');
 }
 
-function screenshotPaths(dir: string, caps: DossierCaps): string[] {
+function walk(dir: string): string[] {
   const out: string[] = [];
-  const root = join(dir, 'screenshots');
-  if (!existsSync(root)) return out;
-  const max = caps.screenshots?.max ?? 4;
-  const maxBytes = caps.screenshots?.max_bytes ?? 524_288;
-  for (const name of readdirSync(root).sort()) {
+  for (const name of readdirSync(dir)) {
     if (name.startsWith('.')) continue;
-    const p = join(root, name);
-    if (statSync(p).isFile() && out.length < max && statSync(p).size <= maxBytes) out.push(p);
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) out.push(...walk(full));
+    else out.push(full);
   }
   return out;
 }
 
-function existsSync(p: string): boolean {
-  try { statSync(p); return true; } catch { return false; }
-}
-
 export function buildDossier(dir: string, caps: DossierCaps): Dossier {
-  const shots = screenshotPaths(dir, caps).map((p) => ({
-    path: p,
-    bytes: statSync(p).size,
-  }));
-  const parts: string[] = [];
-  const index = join(dir, 'dashboard', 'index.html');
-  if (existsSync(index)) parts.push(readText(index));
-  const css = join(dir, 'dashboard', 'app.css');
-  if (existsSync(css)) parts.push(readText(css));
-  const js = join(dir, 'dashboard', 'app.js');
-  if (existsSync(js)) parts.push(readText(js));
-  const board = join(dir, 'board.json');
-  if (existsSync(board)) parts.push(readText(board));
-  let text = parts.join('\n');
-  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
-    text = text.slice(0, caps.text_max_bytes);
-  }
-  return { kind: 'makefun/dossier/v1', screenshots: shots, text };
+  const files = walk(dir);
+  const screenshots = files
+    .filter(f => /\.(png|jpe?g|webp|gif)$/i.test(f))
+    .map(f => ({ name: f, bytes: statSync(f).size }));
+  const text = files
+    .filter(f => /\.(html?|css|js|ts|json)$/i.test(f))
+    .map(f => `=== ${f} ===\n${readText(f)}`)
+    .join('\n');
+  const truncated = Buffer.byteLength(text, 'utf8') > caps.text_max_bytes;
+  const finalText = truncated ? Buffer.from(text, 'utf8').subarray(0, caps.text_max_bytes).toString('utf8') : text;
+  return {
+    schema: 'makefun/dossier/v1',
+    screenshots,
+    text: finalText,
+  };
 }
