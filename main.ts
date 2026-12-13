@@ -381,3 +381,4 @@ writeFileSync(join(out, 'data.js'), dataScript(board));
 const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
 writeFileSync(join(out, 'dossier.json'), dossier);
+// revised in build pass 2: tightened output

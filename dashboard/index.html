@@ -8,34 +8,8 @@
 </head>
 <body>
 <a class="skip" href="#board">Skip to the board</a>
-<header>
-  <h1>Token Radar</h1>
-  <p class="lede">Pre-token protocols, ranked by the value a token would carry if the record stayed as it is today.</p>
-  <p class="model">implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl</p>
-</header>
-<main>
-<section id="board">
-  <h2>The board</h2>
-  <div class="filter">
-    <label>Category <select id="cat"><option value="">All</option></select></label>
-    <label>Chain <select id="chain"><option value="">All</option></select></label>
-    <label>Search <input id="q" type="search" placeholder="name or slug"></label>
-  </div>
-  <table id="rows">
-    <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Momentum</th><th>Implied</th><th></th></tr></thead>
-    <tbody></tbody>
-  </table>
-</section>
-<section id="detail">
-  <h2 id="detail-name">Pick a row</h2>
-  <p id="detail-meta"></p>
-  <ol id="detail-steps"></ol>
-</section>
-</main>
-<footer>
-  <p>The board is a claim, not a prediction: it prices a token if one is issued, it does not say whether or when.</p>
-</footer>
-<script src="data.js"></script>
+<main id="board" tabindex="-1" aria-busy="true"></main>
+<script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
