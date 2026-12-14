@@ -10,110 +10,54 @@
   app.setAttribute('aria-busy', 'false');
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+  document.getElementById('model').textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
 
-  function money(v) {
-    if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  function usdOrDash(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
     return usd.format(v);
   }
-  function signed(v) {
-    if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-    var s = pct.format(v);
-    return v > 0 ? '+' + s : s;
-  }
-  function cls(v) {
-    if (v === null || v === undefined || !Number.isFinite(v)) return '';
-    return v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+
+  function pct(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
   }
 
-  var total = DATA.rows.length;
-  var top = DATA.rows[0];
-  var tvlSum = 0;
-  DATA.rows.forEach(function (r) { tvlSum += Number(r.tvl_usd) || 0; });
-
-  document.getElementById('subtitle').textContent =
-    total + ' pre-token protocols on the watchlist, snapshot ' + DATA.as_of + '.';
-
-  var summary = document.getElementById('summary');
-  [
-    ['Protocols', String(total)],
-    ['Top implied value', top ? money(top.implied_value_usd) : '—'],
-    ['Watchlist TVL', money(tvlSum)],
-    ['Model', 'tvl x multiple x momentum x freshness x spread'],
-  ].forEach(function (pair) {
-    var card = document.createElement('div');
-    card.className = 'card';
-    var label = document.createElement('div');
-    label.className = 'label';
-    label.textContent = pair[0];
-    var value = document.createElement('div');
-    value.className = 'value';
-    value.textContent = pair[1];
-    card.appendChild(label);
-    card.appendChild(value);
-    summary.appendChild(card);
-  });
-
-  var tbody = document.querySelector('#table tbody');
+  var tbody = document.getElementById('rows');
   DATA.rows.forEach(function (row) {
     var tr = document.createElement('tr');
-    tr.dataset.slug = row.slug;
     tr.tabIndex = 0;
-    [
+    tr.dataset.slug = row.slug;
+    var cells = [
       String(row.rank),
       row.name,
       row.category,
-      (row.chains || []).join(', '),
-      money(row.implied_value_usd),
-      money(row.tvl_usd),
-      signed(row.momentum),
-      money(row.fee_30d_usd),
-      money(row.emissions),
-    ].forEach(function (text, i) {
+      '<span class="num">' + usdOrDash(row.implied_value_usd) + '</span>',
+      '<span class="num">' + usdOrDash(row.tvl_usd) + '</span>',
+      '<span class="num ' + (row.momentum >= 1 ? 'pos' : 'neg') + '">' + pct(row.momentum - 1) + '</span>',
+      row.farm_steps.length + ' steps'
+    ];
+    cells.forEach(function (html, i) {
       var td = document.createElement('td');
-      td.textContent = text;
-      if (i === 0 || i >= 4) td.className = 'num';
-      if (i === 6) td.className = 'num ' + cls(row.momentum);
+      if (i === 0) td.className = 'num';
+      td.innerHTML = html;
       tr.appendChild(td);
     });
+    tr.addEventListener('click', function () { show(row.slug); });
+    tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(row.slug); } });
     tbody.appendChild(tr);
   });
 
-  var detail = document.getElementById('detail');
   function show(slug) {
-    var row = DATA.rows.find(function (r) { return r.slug === slug; });
+    var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
     if (!row) return;
-    detail.innerHTML = '';
-    var h = document.createElement('h2');
-    h.textContent = row.name + ' — ' + row.category;
-    detail.appendChild(h);
-    var meta = document.createElement('p');
-    meta.textContent =
-      'Rank ' + row.rank + ' · implied ' + money(row.implied_value_usd) +
-      ' · TVL ' + money(row.tvl_usd) + ' · chains ' + (row.chains || []).join(', ');
-    detail.appendChild(meta);
-    var list = document.createElement('ol');
-    (row.farm_steps || []).forEach(function (step) {
-      var li = document.createElement('li');
-      li.textContent = step;
-      list.appendChild(li);
-    });
-    detail.appendChild(list);
+    var detail = document.getElementById('detail');
+    var chips = row.chains.map(function (c) { return '<span class="chip">' + c + '</span>'; }).join('');
+    detail.innerHTML =
+      '<h2>' + row.rank + '. ' + row.name + ' — ' + row.category + '</h2>' +
+      '<div class="chips">' + chips + '</div>' +
+      '<p>Implied value ' + usdOrDash(row.implied_value_usd) + ' on TVL ' + usdOrDash(row.tvl_usd) + '.</p>' +
+      '<p>Farm plan:</p>' +
+      '<ol>' + row.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>';
+    detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-
-  tbody.addEventListener('click', function (e) {
-    var tr = e.target.closest('tr');
-    if (tr && tr.dataset.slug) show(tr.dataset.slug);
-  });
-  tbody.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    var tr = e.target.closest('tr');
-    if (tr && tr.dataset.slug) {
-      e.preventDefault();
-      show(tr.dataset.slug);
-    }
-  });
-
-  document.getElementById('model-note').textContent =
-    'Model: ' + DATA.model + '. A board's implied value is the entry's own claim, not make.fun's.';
 })();

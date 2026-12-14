@@ -10,27 +10,16 @@
 <a class="skip" href="#board">Skip to the board</a>
 <main id="board" tabindex="-1" aria-busy="true">
   <h1>Token Radar</h1>
-  <p id="subtitle">Pre-token protocols priced by one transparent formula, ranked by implied value.</p>
-  <section id="summary" aria-label="Board summary"></section>
-  <table id="table">
-    <caption class="visually-hidden">Ranked board of pre-token protocols</caption>
+  <p class="lede">Pre-token protocols ranked by what a token would be worth if the protocol's record stayed as it is.</p>
+  <p class="model" id="model"></p>
+  <table>
+    <caption>The ranked board. Implied value is the entry's own claim, not make.fun's.</caption>
     <thead>
-      <tr>
-        <th scope="col">Rank</th>
-        <th scope="col">Protocol</th>
-        <th scope="col">Category</th>
-        <th scope="col">Chains</th>
-        <th scope="col">Implied value</th>
-        <th scope="col">TVL</th>
-        <th scope="col">Momentum 7d</th>
-        <th scope="col">Fees 30d</th>
-        <th scope="col">Emissions</th>
-      </tr>
+      <tr><th scope="col">Rank</th><th scope="col">Protocol</th><th scope="col">Category</th><th scope="col">Implied value</th><th scope="col">TVL</th><th scope="col">Momentum</th><th scope="col">Farm plan</th></tr>
     </thead>
-    <tbody></tbody>
+    <tbody id="rows"></tbody>
   </table>
-  <section id="detail" aria-label="Protocol detail"></section>
-  <p id="model-note"></p>
+  <section id="detail" aria-live="polite"></section>
 </main>
 <script src="data.js"></script>
 <script src="app.js"></script>

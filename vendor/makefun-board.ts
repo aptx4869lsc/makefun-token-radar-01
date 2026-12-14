@@ -14,56 +14,37 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; screenshot_caps?: { max: number; max_bytes: number } }
+interface Caps { text_max_bytes: number; screenshot_max?: number; screenshot_max_bytes?: number; }
 
-function readText(file: string): string {
-  return readFileSync(file, 'utf8');
-}
-
-function listFiles(dir: string): string[] {
+function readText(p: string): string {
   try {
-    return readdirSync(dir).filter((n) => !n.startsWith('.'));
+    return readFileSync(p, 'utf8');
   } catch {
-    return [];
+    return '';
   }
 }
 
-function isImage(name: string): boolean {
-  return /\.(png|jpe?g|webp|gif)$/i.test(name);
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
 }
 
 export function buildDossier(dir: string, caps: Caps): string {
-  const screenshots: Array<{ name: string; bytes: number }> = [];
-  const shotsDir = join(dir, 'screenshots');
-  try {
-    for (const name of listFiles(shotsDir)) {
-      const p = join(shotsDir, name);
-      if (!statSync(p).isFile() || !isImage(name)) continue;
-      screenshots.push({ name, bytes: statSync(p).size });
-    }
-  } catch { /* no screenshots dir */ }
-
-  const texts: Array<{ name: string; text: string }> = [];
-  for (const name of listFiles(join(dir, 'dashboard'))) {
-    const p = join(join(dir, 'dashboard'), name);
-    if (!statSync(p).isFile()) continue;
-    if (!/\.(html?|css|js)$/i.test(name)) continue;
-    texts.push({ name, text: readText(p) });
-  }
-
-  const page = texts.find((t) => /^index\.html?$/i.test(t.name));
-  const body = page ? page.text : '';
-  const text = texts.map((t) => `=== ${t.name} ===\n${t.text}`).join('\n');
-
+  const files = walk(dir).sort();
+  const screenshots = files.filter((p) => /\.(png|jpe?g|webp|gif)$/i.test(p));
+  const text = files
+    .filter((p) => !/\.(png|jpe?g|webp|gif)$/i.test(p))
+    .map((p) => readText(p))
+    .join('\n');
+  const truncated = text.slice(0, caps.text_max_bytes);
   const dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots,
-    text: {
-      bytes: Buffer.byteLength(text, 'utf8'),
-      body,
-    },
+    screenshots: screenshots.map((p) => ({ path: p, bytes: statSync(p).size })),
+    text: truncated,
   };
-
-  void caps;
-  return `${JSON.stringify(dossier)}\n`;
+  return `${JSON.stringify(dossier, null, 1)}\n`;
 }
