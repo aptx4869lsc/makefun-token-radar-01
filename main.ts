@@ -444,3 +444,4 @@ writeFileSync(join(out, 'data.js'), `window.RADAR = ${JSON.stringify({ rows: can
 }
 
 main();
+// revised in build pass 2: tightened output
