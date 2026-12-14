@@ -14,33 +14,37 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; screenshot_max?: number; screenshot_max_bytes?: number }
-
-function readText(path: string): string {
-  return readFileSync(path, 'utf8');
+export interface DossierCaps {
+  text_max_bytes: number;
 }
 
-function walk(dir: string, out: { path: string; bytes: number }[]): void {
-  for (const name of readdirSync(dir)) {
-    if (name.startsWith('.')) continue;
-    const full = join(dir, name);
-    const st = statSync(full);
-    if (st.isDirectory()) walk(full, out);
-    else out.push({ path: full, bytes: st.size });
+export interface Dossier {
+  screenshots: { name: string; bytes: number }[];
+  text: string;
+}
+
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const screenshots: { name: string; bytes: number }[] = [];
+  const dashDir = join(dir, 'dashboard');
+  if (existsSync(dashDir)) {
+    for (const name of readdirSync(dashDir)) {
+      if (name.startsWith('.')) continue;
+      const p = join(dashDir, name);
+      const st = statSync(p);
+      if (st.isFile()) {
+        screenshots.push({ name, bytes: st.size });
+      }
+    }
   }
+  const text = JSON.stringify({ screenshots, text_max_bytes: caps.text_max_bytes });
+  return text;
 }
 
-export function buildDossier(dir: string, caps: Caps): string {
-  const files: { path: string; bytes: number }[] = [];
-  walk(dir, files);
-  const text = files
-    .filter((f) => f.bytes <= caps.text_max_bytes)
-    .map((f) => `--- ${f.path} (${f.bytes} bytes) ---\n${readText(f.path)}`)
-    .join('\n');
-  const dossier = {
-    schema: 'makefun/dossier/v1',
-    text,
-    files: files.map((f) => ({ path: f.path, bytes: f.bytes })),
-  };
-  return JSON.stringify(dossier);
+function existsSync(p: string): boolean {
+  try {
+    statSync(p);
+    return true;
+  } catch {
+    return false;
+  }
 }
