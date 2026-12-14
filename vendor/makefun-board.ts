@@ -11,15 +11,21 @@
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                           JSON bytes: the screenshots plus a text of the page's source
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface DossierCaps { text_max_bytes: number }
+export interface DossierCaps {
+  text_max_bytes: number;
+}
 
 export interface Dossier {
-  schema: 'makefun/dossier/v1';
-  screenshots: { name: string; bytes: number }[];
+  kind: 'makefun/dossier/v1';
+  screenshots: string[];
   text: string;
+}
+
+function readText(file: string): string {
+  return readFileSync(file, 'utf8');
 }
 
 function walk(dir: string, out: string[]): string[] {
@@ -27,25 +33,28 @@ function walk(dir: string, out: string[]): string[] {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+    else if (statSync(p).isFile()) out.push(p);
   }
   return out;
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
+export function buildDossier(dir: string, caps: DossierCaps): Dossier {
   const files = walk(dir, []).sort();
-  const screenshots = files
-    .filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f))
-    .map((f) => ({ name: f, bytes: statSync(f).size }));
+  const screenshots: string[] = [];
   const parts: string[] = [];
-  for (const f of files) {
-    if (/\.(png|jpe?g|webp|gif)$/i.test(f)) continue;
-    parts.push(`--- ${f} ---\n${readFileSync(f, 'utf8')}`);
+  for (const file of files) {
+    const base = file.slice(dir.length + 1);
+    const isImage = /\.(png|jpe?g|gif|webp|svg)$/i.test(base);
+    if (isImage) {
+      screenshots.push(base);
+      continue;
+    }
+    const raw = readText(file);
+    parts.push(`=== ${base} ===\n${raw.length > caps.text_max_bytes ? raw.slice(0, caps.text_max_bytes) : raw}`);
   }
-  let text = parts.join('\n\n');
-  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
-    text = text.slice(0, caps.text_max_bytes);
-  }
-  const dossier: Dossier = { schema: 'makefun/dossier/v1', screenshots, text };
-  return JSON.stringify(dossier);
+  return {
+    kind: 'makefun/dossier/v1',
+    screenshots,
+    text: parts.join('\n\n'),
+  };
 }
