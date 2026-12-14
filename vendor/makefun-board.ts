@@ -14,49 +14,38 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface DossierCaps { text_max_bytes: number }
+export interface DossierCaps { text_max_bytes: number; }
 
 export interface Dossier {
   schema: 'makefun/dossier/v1';
-  dashboard: { files: Array<{ name: string; bytes: number }> };
-  screenshots: Array<{ name: string; bytes: number }>;
+  screenshots: { name: string; bytes: number }[];
   text: string;
 }
 
-/** Read one regular file's bytes as UTF-8 text, or '' when it is not there. */
+function isFile(path: string): boolean {
+  try { return statSync(path).isFile(); } catch { return false; }
+}
+
 function readText(path: string): string {
-  try {
-    return readFileSync(path, 'utf8');
-  } catch {
-    return '';
-  }
+  return readFileSync(path, 'utf8');
 }
 
-/** List a directory's regular files, skipping names that start with a dot. */
-function listFiles(dir: string): string[] {
-  try {
-    return readdirSync(dir)
-      .filter((n) => !n.startsWith('.'))
-      .filter((n) => statSync(join(dir, n)).isFile())
-      .sort();
-  } catch {
-    return [];
-  }
-}
-
-/** The dossier the scorer reads: the dashboard files, the screenshots, and a text of the page. */
 export function buildDossier(dir: string, caps: DossierCaps): string {
-  const dash = listFiles(join(dir, 'dashboard'));
-  const shots = listFiles(join(dir, 'screenshots'));
-  const text = dash
-    .map((n) => readText(join(dir, 'dashboard', n)))
-    .join('\n')
-    .slice(0, caps.text_max_bytes);
+  const screenshots: { name: string; bytes: number }[] = [];
+  const dashDir = join(dir, 'dashboard');
+  if (isFile(dashDir)) {
+    screenshots.push({ name: 'dashboard', bytes: statSync(dashDir).size });
+  }
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
+    const p = join(dir, name);
+    if (isFile(p)) screenshots.push({ name, bytes: statSync(p).size });
+  }
+  const text = readFileSync(join(dir, 'dashboard', 'index.html'), 'utf8');
   const dossier: Dossier = {
     schema: 'makefun/dossier/v1',
-    dashboard: dash.map((n) => ({ name: n, bytes: statSync(join(dir, 'dashboard', n)).size })),
-    screenshots: shots.map((n) => ({ name: n, bytes: statSync(join(dir, 'screenshots', n)).size })),
-    text,
+    screenshots,
+    text: text.slice(0, caps.text_max_bytes),
   };
   return JSON.stringify(dossier);
 }

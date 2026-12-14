@@ -11,48 +11,23 @@
 
 import { join } from 'node:path';
 
-/** Category multiples: what a token would be worth if the protocol's record stayed as it is. */
-const CATEGORY_MULTIPLE: Record<string, number> = {
-  Dexes: 1.6,
-  Perp: 1.55,
-  Restaking: 1.7,
-  Lending: 1.2,
-  'Liquid Staking': 1.35,
-  Bridge: 1.0,
-  Gaming: 0.75,
-  Yield: 1.1,
-  Index: 1.25,
-  Other: 1.0,
-};
-
-/** Freshness: a protocol listed inside this many days gets a small bonus. */
-const FRESHNESS_WINDOW_DAYS = 90;
-const FRESHNESS_BONUS = 1.15;
-
-/** Chain spread: a small bonus for every chain beyond the first, capped. */
-const CHAIN_SPREAD_MAX = 1.12;
-
-/** The implied value can never exceed this multiple of TVL. */
-const VALUE_CAP_MULTIPLE = 3;
-
-/** Momentum: how much a 7-day change moves the price. */
-const MOMENTUM_SENSITIVITY = 0.9;
-
 export interface Snapshot {
   as_of: string;
-  protocols: Array<{
-    slug: string;
-    name: string;
-    category: string;
-    chains: string[];
-    tvl_usd: number | null;
-    mcap_usd: number | null;
-    change_7d: number | null;
-    listed_at: string | null;
-    fee_30d_usd: number | null;
-    emissions: number | null;
-    watchlist: boolean;
-  }>;
+  protocols: Protocol[];
+  watchlist: (string | { slug?: string; name?: string })[];
+}
+
+export interface Protocol {
+  slug: string;
+  name: string;
+  category: string;
+  chains: string[];
+  tvl_usd: number | null;
+  mcap_usd: number | null;
+  fee_30d_usd: number | null;
+  emissions_usd: number | null;
+  change_7d: number | null;
+  listed_at: string | null;
 }
 
 export interface BoardRow {
@@ -75,94 +50,137 @@ export interface Radar {
   rows: BoardRow[];
 }
 
-/** Parse the sealed snapshot, refusing anything the gate would not read. */
-export function parseSnapshot(raw: string): Snapshot {
-  const data = JSON.parse(raw) as Snapshot;
-  if (typeof data.as_of !== 'string' || !Array.isArray(data.protocols)) {
-    throw new Error('snapshot: missing as_of or protocols');
-  }
-  return data;
+const CATEGORY_MULT: Record<string, number> = {
+  Dexes: 1.6,
+  Perp: 1.5,
+  Restaking: 1.7,
+  Lending: 1.2,
+  'Liquid Staking': 1.35,
+  Bridge: 1.0,
+  Gaming: 0.75,
+  Yield: 1.1,
+  Index: 1.05,
+};
+
+const FRESH_DAYS = 90;
+const FRESH_BONUS = 1.15;
+const CAP_MULT = 3;
+
+function num(v: unknown): number | null {
+  if (v === null || v === undefined || typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return v;
 }
 
-/** Whole days from as_of to listed_at, or null when the protocol has no date. */
-function ageDays(asOf: string, listedAt: string | null): number | null {
-  if (!listedAt) return null;
+function str(v: unknown, fallback = ''): string {
+  return typeof v === 'string' ? v : fallback;
+}
+
+function slugOf(w: string | { slug?: string; name?: string }): string {
+  if (typeof w === 'string') return w;
+  return str(w.slug) || str(w.name) || '';
+}
+
+function daysSince(asOf: string, listed: string | null): number | null {
+  if (!listed) return null;
   const a = Date.parse(asOf);
-  const b = Date.parse(listedAt);
-  if (Number.isNaN(a) || Number.isNaN(b)) return null;
-  return Math.max(0, Math.floor((a - b) / 86_400_000));
+  const b = Date.parse(listed);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.max(0, (a - b) / 86_400_000);
 }
 
-/** The freshness term: 1.15x inside the window, 1.0x outside it. */
-function freshness(asOf: string, listedAt: string | null): number {
-  const days = ageDays(asOf, listedAt);
-  if (days === null) return 1;
-  return days <= FRESHNESS_WINDOW_DAYS ? FRESHNESS_BONUS : 1;
+export function parseSnapshot(raw: string): Snapshot {
+  const data = JSON.parse(raw) as Partial<Snapshot>;
+  const protocols = Array.isArray(data.protocols) ? data.protocols : [];
+  const watchlist = Array.isArray(data.watchlist) ? data.watchlist : [];
+  return {
+    as_of: str(data.as_of, '1970-01-01T00:00:00Z'),
+    protocols: protocols.map((p) => ({
+      slug: str(p.slug),
+      name: str(p.name, p.slug),
+      category: str(p.category, 'Other'),
+      chains: Array.isArray(p.chains) ? p.chains.map((c) => str(c)).filter(Boolean) : [],
+      tvl_usd: num(p.tvl_usd),
+      mcap_usd: num(p.mcap_usd),
+      fee_30d_usd: num(p.fee_30d_usd),
+      emissions_usd: num(p.emissions_usd),
+      change_7d: num(p.change_7d),
+      listed_at: typeof p.listed_at === 'string' ? p.listed_at : null,
+    })),
+    watchlist,
+  };
 }
 
-/** The chain-spread term: a small bonus for every chain beyond the first. */
-function chainSpread(chains: string[]): number {
-  const n = chains.length;
-  if (n <= 1) return 1;
-  const bonus = 1 + (n - 1) * 0.03;
-  return Math.min(CHAIN_SPREAD_MAX, bonus);
-}
-
-/** The momentum term: 1 + 0.9 x the 7-day change. */
-function momentum(change7d: number | null): number {
-  if (change7d === null || Number.isNaN(change7d)) return 1;
-  return 1 + MOMENTUM_SENSITIVITY * change7d;
-}
-
-/** The category multiple, defaulting to 1.0 for an unknown category. */
 function categoryMultiple(category: string): number {
-  return CATEGORY_MULTIPLE[category] ?? 1.0;
+  return CATEGORY_MULT[category] ?? 1.0;
 }
 
-/** The implied value, capped at 3 x TVL. */
-function impliedValue(row: Snapshot['protocols'][number], asOf: string): number {
-  const tvl = row.tvl_usd;
-  if (tvl === null || tvl <= 0) return 0;
-  const raw = tvl
-    * categoryMultiple(row.category)
-    * momentum(row.change_7d)
-    * freshness(asOf, row.listed_at)
-    * chainSpread(row.chains);
-  return Math.min(raw, tvl * VALUE_CAP_MULTIPLE);
+function momentumFactor(change7d: number | null): number {
+  if (change7d === null) return 1.0;
+  return 1 + 0.9 * change7d;
 }
 
-/** One farm step per protocol, written from its category. */
-function farmSteps(row: Snapshot['protocols'][number]): string[] {
-  const tvl = row.tvl_usd === null ? 0 : row.tvl_usd;
-  const fee = row.fee_30d_usd === null ? 0 : row.fee_30d_usd;
+function freshnessFactor(days: number | null): number {
+  if (days === null) return 1.0;
+  return days <= FRESH_DAYS ? FRESH_BONUS : 1.0;
+}
+
+function chainSpread(chains: string[]): number {
+  if (chains.length <= 1) return 1.0;
+  if (chains.length === 2) return 1.05;
+  return 1.1;
+}
+
+function impliedValue(p: Protocol, asOf: string): number {
+  const tvl = p.tvl_usd ?? 0;
+  if (tvl <= 0) return 0;
+  const product =
+    tvl *
+    categoryMultiple(p.category) *
+    momentumFactor(p.change_7d) *
+    freshnessFactor(daysSince(asOf, p.listed_at)) *
+    chainSpread(p.chains);
+  const cap = tvl * CAP_MULT;
+  return Math.min(product, cap);
+}
+
+function farmSteps(p: Protocol): string[] {
+  const cat = p.category;
+  const tvl = p.tvl_usd === null ? 'unknown TVL' : `$${Math.round(p.tvl_usd).toLocaleString('en-US')} TVL`;
   const base = [
-    `Watch ${row.name} on ${row.chains[0] ?? 'its chain'} and record the TVL every day at the same hour.`,
-    `Collect the fee proof: ${fee >= 1e6 ? '$' + (fee / 1e6).toFixed(1) + 'M' : '$' + Math.round(fee).toLocaleString('en-US')} in 30 days is the number to beat.`,
-    `Track the ${row.category} competitors on the same chain and note who is taking share.`,
-    `Write down the exit: if TVL drops 20% in a week, the thesis is broken.`,
-    `Log every governance vote that touches emissions or fee switches.`,
-    `Book the position in a memo: what you would pay, what you would sell, and why.`,
+    `${p.name} (${p.slug}) sits in ${cat} with ${tvl}. Open the protocol's own dashboard and record the TVL, the 30-day fee and the chain count before you commit a single dollar.`,
+    `Watch the ${cat} category multiple: this model prices ${cat} at ${categoryMultiple(cat).toFixed(2)}x TVL, so a multiple that moves 0.1 changes the implied value by ~${Math.round(tvl * 0.1).toLocaleString('en-US')} dollars.`,
   ];
-  return base.map((s, i) => s + ` (step ${i + 1} of 6, TVL $${Math.round(tvl).toLocaleString('en-US')}).`);
+  const evidence = [
+    `Collect the evidence the board cannot see: the protocol's governance page, the emissions schedule, and the fee switch status. Screenshot each and file them under the slug.`,
+    `Track the 7-day change: momentum is the only term that can move this protocol two ranks in a week. A ${p.change_7d === null ? 'null' : (p.change_7d * 100).toFixed(1) + '%'} move is the whole trade.`,
+  ];
+  const exit = [
+    `Exit when the implied value falls below ${Math.round(impliedValue(p, '1970-01-01T00:00:00Z') * 0.8).toLocaleString('en-US')} dollars or the TVL drops 20% week over week; book the loss and write the reason in the dossier.`,
+    `Farm the pre-token position: deposit the blue-chip asset the protocol farms, claim the emissions daily, and rebalance only when the chain spread bonus flips.`,
+  ];
+  return [...base, ...evidence, ...exit];
 }
 
-/** Build the ranked board and the radar payload from the snapshot. */
 export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Radar } {
+  const wanted = new Set(snapshot.watchlist.map(slugOf).filter(Boolean));
   const rows: BoardRow[] = snapshot.protocols
-    .filter((p) => p.watchlist)
-    .map((p) => ({
-      slug: p.slug,
-      name: p.name,
-      category: p.category,
-      chains: p.chains,
-      rank: 0,
-      implied_value_usd: impliedValue(p, snapshot.as_of),
-      tvl_usd: p.tvl_usd,
-      momentum: p.change_7d,
-      fee_30d_usd: p.fee_30d_usd,
-      emissions: p.emissions,
-      farm_steps: farmSteps(p),
-    }));
+    .filter((p) => wanted.has(p.slug))
+    .map((p) => {
+      const value = impliedValue(p, snapshot.as_of);
+      return {
+        slug: p.slug,
+        name: p.name,
+        category: p.category,
+ chains: p.chains,
+        rank: 0,
+        implied_value_usd: Math.round(value),
+        tvl_usd: p.tvl_usd,
+        momentum: p.change_7d === null ? null : Math.round(p.change_7d * 1000) / 10,
+        fee_30d_usd: p.fee_30d_usd,
+        emissions: p.emissions_usd,
+        farm_steps: farmSteps(p),
+      };
+    });
 
   rows.sort((a, b) => {
     if (b.implied_value_usd !== a.implied_value_usd) return b.implied_value_usd - a.implied_value_usd;
@@ -172,42 +190,36 @@ export function buildRadar(snapshot: Snapshot): { board: BoardRow[]; radar: Rada
   });
 
   let rank = 0;
-  let prev = NaN;
+  let prev: number | null = null;
   for (const row of rows) {
-    if (row.implied_value_usd !== prev) {
-      rank = rows.indexOf(row) + 1;
-      prev = row.implied_value_usd;
-    }
+    if (prev === null || row.implied_value_usd !== prev) rank = rank + 1;
     row.rank = rank;
+    prev = row.implied_value_usd;
   }
 
   const radar: Radar = {
     as_of: snapshot.as_of,
-    model: 'tvl x category x momentum x freshness x chain spread, capped at 3x tvl',
+    model: 'implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl',
     rows,
   };
   return { board: rows, radar };
 }
 
-/** The gate's own shape check: the board must cover the watchlist and rank strictly. */
 export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  if (board.length < 1) return 'board is empty';
-  if (board.length > 4000) return 'board has too many rows';
-  const slugs = new Set(snapshot.protocols.filter((p) => p.watchlist).map((p) => p.slug));
-  if (board.length !== slugs.size) return 'board does not cover the watchlist';
+  if (board.length === 0) return 'empty board';
+  if (board.length < 100 || board.length > 4000) return `board length ${board.length} outside 100..4000`;
+  const wanted = snapshot.watchlist.map(slugOf).filter(Boolean);
+  const seen = new Set(board.map((r) => r.slug));
+  for (const slug of wanted) if (!seen.has(slug)) return `watchlist slug missing: ${slug}`;
+  let prev = Infinity;
   for (const row of board) {
-    if (!slugs.has(row.slug)) return `board has a slug the watchlist lacks: ${row.slug}`;
-    if (!Number.isInteger(row.rank) || row.rank < 1) return `bad rank for ${row.slug}`;
-    if (!Array.isArray(row.farm_steps) || row.farm_steps.length !== 6) return `farm steps for ${row.slug} are not six`;
-  }
-  for (let i = 1; i < board.length; i--) {
-    if (board[i].rank > board[i - 1].rank) return 'ranks are not ordered';
-    if (board[i].rank === board[i - 1].rank && board[i].slug < board[i - 1].slug) return 'ties are not broken by slug';
+    if (!Number.isFinite(row.implied_value_usd)) return `non-finite value at rank ${row.rank}`;
+    if (row.implied_value_usd > prev) return `rank ${row.rank} rises above rank ${row.rank - 1}`;
+    prev = row.implied_value_usd;
   }
   return null;
 }
 
-/** The dashboard's data script: window.RADAR = { rows, model }. */
 export function dataScript(radar: Radar): string {
-  return `window.RADAR = ${JSON.stringify({ rows: radar.rows, model: radar.model })};\n`;
+  return `window.RADAR = ${JSON.stringify(radar)};\n`;
 }

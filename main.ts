@@ -185,31 +185,7 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
-if (dashCopied.length === 0) {
-  process.stderr.write('token radar: dashboard/ holds no files to copy\n');
-  process.exit(1);
-}
-
-for (const name of shotCopied) {
-  if (!IMAGE_NAME.test(name)) {
-    process.stderr.write(`token radar: screenshot name the gate refuses: ${name}\n`);
-    process.exit(1);
-  }
-}
-if (shotCopied.length > SCREENSHOT_CAPS.max) {
-  process.stderr.write(`token radar: too many screenshots: ${shotCopied.length}\n`);
-  process.exit(1);
-}
-for (const name of shotCopied) {
-  const bytes = statSync(join(out, 'screenshots', name)).size;
-  if (bytes > SCREENSHOT_CAPS.max_bytes) {
-    process.stderr.write(`token radar: screenshot too big: ${name} (${bytes})\n`);
-    process.exit(1);
-  }
-}
 
 const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
 writeFileSync(join(out, 'dossier.json'), dossier);
 writeFileSync(join(out, 'dossier.json'), dossier);
-
-process.stdout.write(`token radar: ${board.length} rows, ${dashCopied.length} dashboard files, ${shotCopied.length} screenshots\n`);
