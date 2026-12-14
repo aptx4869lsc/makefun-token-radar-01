@@ -14,8 +14,8 @@
     if (v === null || v === undefined || !isFinite(v)) return '—';
     if (Math.abs(v) >= 1e9) return (v / 1e9).toFixed(2) + 'B';
     if (Math.abs(v) >= 1e6) return (v / 1e6).toFixed(2) + 'M';
-    if (Math.abs(v) >= 1e3) return (v / 1e3).toFixed(2) + 'K';
-    return v.toFixed(2);
+    if (Math.abs(v) >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+    return String(Math.round(v));
   }
 
   function pct(v) {
@@ -29,9 +29,9 @@
     });
   }
 
-  function categories() {
+  function cats() {
     var seen = {};
-    DATA.rows.forEach(function (r) { seen[r.category] = true; });
+    DATA.rows.forEach(function (r) { seen[r.category] = 1; });
     return Object.keys(seen).sort();
   }
 
@@ -39,75 +39,73 @@
     var q = state.q.toLowerCase();
     return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (q && r.name.toLowerCase().indexOf(q) < 0 && r.slug.toLowerCase().indexOf(q) < 0) return false;
+      if (q && r.slug.toLowerCase().indexOf(q) < 0 && r.name.toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
   }
 
   function render() {
     var rows = filtered();
-    var html = '<h1>Token Radar</h1>';
-    html += '<p class="sub">' + rows.length + ' pre-token protocols ranked by implied value, as of the snapshot.</p>';
-    html += '<div class="model"><strong>Model.</strong> <code>' + esc(DATA.model.formula) + '</code> — capped at ' + esc(DATA.model.caps.implied) + '.</div>';
-    html += '<table><thead><tr>';
-    html += '<th>#</th><th>Protocol</th><th>Category</th><th>Chains</th>';
-    html += '<th class="num">Implied</th><th class="num">TVL</th><th class="num">Momentum</th><th class="num">Fees 30d</th>';
-    html += '</tr></thead><tbody>';
+    var html = '';
+    html += '<h1>Token Radar</h1>';
+    html += '<p class="sub">Pre-token protocols ranked by implied value · as of ' + esc(DATA.as_of || '') + '</p>';
+    html += '<div class="model"><b>Model</b> · ' + esc(DATA.model.formula) + '</div>';
+    html += '<table><thead><tr>' +
+      '<th>#</th><th>Protocol</th><th>Category</th><th>Chains</th>' +
+      '<th class="num">Implied</th><th class="num">TVL</th>' +
+      '<th class="num">Momentum</th><th class="num">Fees 30d</th>' +
+      '</tr></thead><tbody>';
+    if (!rows.length) {
+      html += '<tr><td colspan="8" class="empty">No protocols match this filter.</td></tr>';
+    }
     rows.forEach(function (r) {
-      var mom = r.momentum === null ? '—' : (r.momentum >= 0 ? '<span class="pos">' + pct(r.momentum) + '</span>' : '<span class="neg">' + pct(r.momentum) + '</span>');
-      html += '<tr class="row" data-slug="' + esc(r.slug) + '">';
-      html += '<td class="num">' + r.rank + '</td>';
-      html += '<td>' + esc(r.name) + '</td>';
-      html += '<td>' + esc(r.category) + '</td>';
-      html += '<td>' + esc((r.chains || []).join(', ')) + '</td>';
-      html += '<td class="num">' + usd(r.implied_value_usd) + '</td>';
-      html += '<td class="num">' + usd(r.tvl_usd) + '</td>';
-      html += '<td class="num">' + mom + '</td>';
-      html += '<td class="num">' + usd(r.fee_30d_usd) + '</td>';
-      html += '</tr>';
+      var cls = r.rank === state.selected ? ' class="row selected"' : ' class="row"';
+      html += '<tr' + cls + ' data-slug="' + esc(r.slug) + '">' +
+        '<td>' + r.rank + '</td>' +
+        '<td><b>' + esc(r.name) + '</b><br><small>' + esc(r.slug) + '</small></td>' +
+        '<td>' + esc(r.category || '—') + '</td>' +
+        '<td>' + (r.chains || []).join(', ') + '</td>' +
+        '<td class="num"><b>' + usd(r.implied_value_usd) + '</b></td>' +
+        '<td class="num">' + usd(r.tvl_usd) + '</td>' +
+        '<td class="num ' + (r.momentum >= 0 ? 'pos' : 'neg') + '">' + pct(r.momentum) + '</td>' +
+        '<td class="num">' + usd(r.fee_30d_usd) + '</td>' +
+        '</tr>';
     });
     html += '</tbody></table>';
-    html += '<p class="sub" style="margin-top:12px">Filter: ';
-    html += '<input id="q" placeholder="search" value="' + esc(state.q) + '" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px"> ';
-    html += '<select id="cat" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px">';
-    html += '<option value="all">All categories</option>';
-    categories().forEach(function (c) {
-      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
-    });
-    html += '</select></p>';
+
+    var sel = DATA.rows.filter(function (r) { return r.slug === state.selected; })[0];
+    if (sel) {
+      html += '<div class="detail"><h2>' + esc(sel.name) + '</h2>';
+      html += '<dl>';
+      html += '<dt>Implied value</dt><dd>' + usd(sel.implied_value_usd) + ' USD</dd>';
+      html += '<dt>TVL</dt><dd>' + usd(sel.tvl_usd) + ' USD</dd>';
+      html += '<dt>Momentum 7d</dt><dd>' + pct(sel.momentum) + '</dd>';
+      html += '<dt>Fees 30d</dt><dd>' + usd(sel.fee_30d_usd) + ' USD</dd>';
+      html += '<dt>Emissions</dt><dd>' + usd(sel.emissions) + ' USD</dd>';
+      html += '<dt>Chains</dt><dd>' + (sel.chains || []).join(', ') + '</dd>';
+      html += '</dl>';
+      html += '<b>Farm plan</b><ol class="steps">';
+      (sel.farm_steps || []).forEach(function (s) {
+        html += '<li>' + esc(s) + '</li>';
+      });
+      html += '</ol></div>';
+    }
+
     app.innerHTML = html;
     app.removeAttribute('aria-busy');
-    var q = document.getElementById('q');
-    var cat = document.getElementById('cat');
-    if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
-    if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
-    app.querySelectorAll('tr.row').forEach(function (tr) {
-      tr.addEventListener('click', function () { open(tr.getAttribute('data-slug')); });
+    Array.prototype.forEach.call(app.querySelectorAll('tr.row'), function (tr) {
+      tr.addEventListener('click', function () {
+        state.selected = tr.getAttribute('data-slug');
+        render();
+      });
     });
   }
 
-  function open(slug) {
-    var r = DATA.rows.filter(function (x) { return x.slug === slug; })[0];
-    if (!r) return;
-    state.selected = slug;
-    var d = document.getElementById('drawer');
-    if (!d) {
-      d = document.createElement('aside');
-      d.id = 'drawer';
-      d.className = 'drawer';
-      document.body.appendChild(d);
-    }
-    var html = '<button class="close" aria-label="close">×</button>';
-    html += '<h2>' + esc(r.name) + '</h2>';
-    html += '<div class="meta">' + esc(r.slug) + ' · ' + esc(r.category) + ' · rank ' + r.rank + '</div>';
-    html += '<div class="meta">Implied ' + usd(r.implied_value_usd) + ' · TVL ' + usd(r.tvl_usd) + ' · Momentum ' + pct(r.momentum) + '</div>';
-    html += '<div class="meta">Farm plan:</div>';
-    html += '<ol>';
-    (r.farm_steps || []).forEach(function (s) { html += '<li>' + esc(s) + '</li>'; });
-    html += '</ol>';
-    d.innerHTML = html;
-    d.querySelector('.close').addEventListener('click', function () { d.remove(); });
-  }
+  window.__radarFilter = function (q, cat) {
+    state.q = q || '';
+    state.category = cat || 'all';
+    render();
+  };
 
   render();
 })();

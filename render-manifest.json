@@ -3,7 +3,6 @@
   "main.ts": "main",
   "dashboard/app.css": "dash-css",
   "dashboard/app.js": "dash-js",
-  "dashboard/index.html": "dash-html",
-  "vendor/makefun-board.ts": "vendor"
+  "dashboard/index.html": "dash-html"
  }
 }
