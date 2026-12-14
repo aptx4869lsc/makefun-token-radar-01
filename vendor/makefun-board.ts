@@ -14,37 +14,59 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; screenshot_max?: number; screenshot_max_bytes?: number; }
-
-function readText(p: string): string {
-  try {
-    return readFileSync(p, 'utf8');
-  } catch {
-    return '';
-  }
+export interface DossierCaps {
+  text_max_bytes: number;
+  max?: number;
+  max_bytes?: number;
 }
 
-function walk(dir: string, out: string[] = []): string[] {
+export interface Dossier {
+  schema: 'makefun/dossier/v1';
+  screenshots: { name: string; bytes: number }[];
+  text: string;
+}
+
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+
+function readText(file: string, cap: number): string {
+  const raw = readFileSync(file, 'utf8');
+  return raw.length > cap ? raw.slice(0, cap) : raw;
+}
+
+function collect(dir: string, into: string[], prefix: string): void {
   for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else out.push(p);
+    if (name.startsWith('.')) continue;
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) {
+      collect(full, into, prefix + name + '/');
+      continue;
+    }
+    if (statSync(full).isFile()) into.push(prefix + name);
   }
-  return out;
 }
 
-export function buildDossier(dir: string, caps: Caps): string {
-  const files = walk(dir).sort();
-  const screenshots = files.filter((p) => /\.(png|jpe?g|webp|gif)$/i.test(p));
+export function buildDossier(dir: string, caps: DossierCaps = { text_max_bytes: 65_536 }): string {
+  const files: string[] = [];
+  collect(dir, files, '');
+  files.sort();
+
+  const screenshots = files
+    .filter((name) => IMAGE_EXT.has(extname(name)))
+    .map((name) => {
+      const full = join(dir, name);
+      return { name, bytes: statSync(full).size };
+    });
+
   const text = files
-    .filter((p) => !/\.(png|jpe?g|webp|gif)$/i.test(p))
-    .map((p) => readText(p))
+    .filter((name) => !IMAGE_EXT.has(extname(name)))
+    .map((name) => `=== ${name} ===\n${readText(join(dir, name), caps.text_max_bytes)}`)
     .join('\n');
-  const truncated = text.slice(0, caps.text_max_bytes);
-  const dossier = {
-    schema: 'makefun/dossier/v1',
-    screenshots: screenshots.map((p) => ({ path: p, bytes: statSync(p).size })),
-    text: truncated,
-  };
-  return `${JSON.stringify(dossier, null, 1)}\n`;
+
+  const dossier: Dossier = { schema: 'makefun/dossier/v1', screenshots, text };
+  return JSON.stringify(dossier);
+}
+
+function extname(name: string): string {
+  const at = name.lastIndexOf('.');
+  return at < 0 ? '' : name.slice(at).toLowerCase();
 }

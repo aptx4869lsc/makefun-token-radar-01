@@ -10,54 +10,61 @@
   app.setAttribute('aria-busy', 'false');
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  document.getElementById('model').textContent = 'Model: ' + DATA.model + ' · as of ' + DATA.as_of;
+  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function usdOrDash(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return usd.format(v);
+  function money(n) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    return usd.format(n);
   }
 
-  function pct(v) {
-    if (v === null || v === undefined || !isFinite(v)) return '—';
-    return (v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
+  function momentum(n) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    return pct.format(n);
   }
 
-  var tbody = document.getElementById('rows');
-  DATA.rows.forEach(function (row) {
-    var tr = document.createElement('tr');
-    tr.tabIndex = 0;
-    tr.dataset.slug = row.slug;
-    var cells = [
-      String(row.rank),
-      row.name,
-      row.category,
-      '<span class="num">' + usdOrDash(row.implied_value_usd) + '</span>',
-      '<span class="num">' + usdOrDash(row.tvl_usd) + '</span>',
-      '<span class="num ' + (row.momentum >= 1 ? 'pos' : 'neg') + '">' + pct(row.momentum - 1) + '</span>',
-      row.farm_steps.length + ' steps'
-    ];
-    cells.forEach(function (html, i) {
-      var td = document.createElement('td');
-      if (i === 0) td.className = 'num';
-      td.innerHTML = html;
-      tr.appendChild(td);
-    });
-    tr.addEventListener('click', function () { show(row.slug); });
-    tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(row.slug); } });
-    tbody.appendChild(tr);
+  function el(tag, text, cls) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  var summary = document.getElementById('summary');
+  var total = DATA.rows.reduce(function (acc, r) { return acc + r.implied_value_usd; }, 0);
+  var top = DATA.rows[0];
+  var stats = [
+    ['Protocols', DATA.rows.length],
+    ['Implied value', money(total)],
+    ['Top protocol', top ? top.name : '—'],
+    ['Model', DATA.model],
+  ];
+  stats.forEach(function (pair) {
+    var box = el('div', '', 'stat');
+    box.appendChild(el('dt', pair[0]));
+    box.appendChild(el('dd', pair[1]));
+    summary.appendChild(box);
   });
 
-  function show(slug) {
-    var row = DATA.rows.filter(function (r) { return r.slug === slug; })[0];
-    if (!row) return;
-    var detail = document.getElementById('detail');
-    var chips = row.chains.map(function (c) { return '<span class="chip">' + c + '</span>'; }).join('');
-    detail.innerHTML =
-      '<h2>' + row.rank + '. ' + row.name + ' — ' + row.category + '</h2>' +
-      '<div class="chips">' + chips + '</div>' +
-      '<p>Implied value ' + usdOrDash(row.implied_value_usd) + ' on TVL ' + usdOrDash(row.tvl_usd) + '.</p>' +
-      '<p>Farm plan:</p>' +
-      '<ol>' + row.farm_steps.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ol>';
-    detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  var body = document.querySelector('#rows tbody');
+  DATA.rows.forEach(function (row) {
+    var tr = document.createElement('tr');
+    tr.appendChild(el('td', String(row.rank), 'num'));
+    tr.appendChild(el('td', row.name));
+    tr.appendChild(el('td', row.category));
+    tr.appendChild(el('td', money(row.implied_value_usd), 'num'));
+    tr.appendChild(el('td', money(row.tvl_usd), 'num'));
+    var mom = el('td', momentum(row.momentum), 'num ' + (row.momentum >= 0 ? 'pos' : 'neg'));
+    tr.appendChild(mom);
+    tr.appendChild(el('td', row.farm_steps.length + ' steps'));
+    body.appendChild(tr);
+  });
+
+  var detail = document.getElementById('detail');
+  detail.appendChild(el('h2', 'Farm plan: ' + (top ? top.name : 'none')));
+  if (top) {
+    detail.appendChild(el('p', top.category + ' · chains ' + top.chains.join(', ') + ' · TVL ' + money(top.tvl_usd)));
+    var list = el('ol', '', 'steps');
+    top.farm_steps.forEach(function (step) { list.appendChild(el('li', step)); });
+    detail.appendChild(list);
   }
 })();

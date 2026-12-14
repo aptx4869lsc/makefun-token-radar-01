@@ -186,9 +186,6 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 
-/** The dossier is written twice from the same inputs; the bytes must not move. */
 const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
 writeFileSync(join(out, 'dossier.json'), dossier);
 writeFileSync(join(out, 'dossier.json'), dossier);
-
-process.stdout.write(`token radar: ${board.length} rows, dashboard ${dash.length} files, screenshots ${shots.length} files\n`);

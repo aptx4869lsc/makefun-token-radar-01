@@ -10,5 +10,4 @@ capped at `3 x tvl`.
 - Freshness rewards protocols listed inside the last 90 days with 1.15x.
 - Chain spread is a small bonus for multi-chain deployments.
 - Farm steps are written per category, with the evidence to collect and the
-  exit condition spelled out.
-- The board's implied value is this entry's own claim, not make.fun's.
+  exit condition named in the step itself.
