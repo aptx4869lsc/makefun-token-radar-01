@@ -15,7 +15,8 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 
 `implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.
 
-- Dexes 1.6x, Perp 1.5x, Restaking 1.7x, Lending 1.2x, Liquid Staking 1.35x, Bridge 1.0x, Gaming 0.75x
-- momentum = 1 + 0.9 * change_7d
-- freshness = 1.15x for protocols listed within 90 days
-- chain spread = 1.05x for two chains, 1.1x for three or more
+Category multiples: Restaking 1.7, Perp 1.6, Dexes 1.5, Liquid Staking 1.35,
+Lending 1.2, Bridge 1.0, Gaming 0.75.
+
+Momentum: `1 + 0.9 * change_7d`. Freshness: 1.15x for protocols listed in the
+last 90 days. Chain spread: 1.05x for 2 chains, 1.1x for 3, 1.15x for 4+.
