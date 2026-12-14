@@ -24,11 +24,12 @@ export interface BoardRow {
 }
 
 export interface Radar {
+  as_of: string;
+  model: string;
   rows: BoardRow[];
-  model: { formula: string; category_multiples: Record<string, number>; caps: { implied: number } };
 }
 
-const CATEGORY_MULTIPLES: Record<string, number> = {
+const CATEGORY_MULT: Record<string, number> = {
   Dexes: 1.55,
   Perp: 1.6,
   Restaking: 1.7,
@@ -36,114 +37,121 @@ const CATEGORY_MULTIPLES: Record<string, number> = {
   'Liquid Staking': 1.35,
   Bridge: 1.0,
   Gaming: 0.75,
-};
-
-const FARM_STEPS: Record<string, string[]> = {
-  Dexes: [
-    'Open a small LP position on the deepest pool and record the initial share price.',
-    'Collect the daily fee split and note which side of the pool pays more.',
-    'Track the pool depth weekly; if depth halves, exit before the fee follows.',
-    'Watch the emissions schedule; stop adding liquidity when emissions end.',
-    'Compare the pool fee against the same pair on the next chain.',
-    'Exit when the annualised fee is below the risk of impermanent loss.',
-  ],
-  Perp: [
-    'Fund a small account and place one maker order on the lowest-spread market.',
-    'Record the funding rate every hour for a week.',
-    'Note the open interest trend; rising OI with flat funding is a warning.',
-    'Compare maker fills against taker fills on the same size.',
-    'Check the insurance fund balance weekly.',
-    'Exit when funding turns persistently negative against your side.',
-  ],
-  Restaking: [
-    'Deposit the smallest accepted amount and enable one AVS at a time.',
-    'Record the slashing conditions of each AVS before enabling it.',
-    'Track the EigenLayer TVL weekly against your own balance.',
-    'Watch the withdrawal queue length; a long queue means slow exit.',
-    'Compare the AVS fee share against the restaking yield.',
-    'Exit when the AVS fee share drops below the operating cost.',
-  ],
-  Lending: [
-    'Supply the smallest accepted amount of the most liquid asset.',
-    'Record the utilisation rate daily for a week.',
-    'Borrow against it at the lowest LTV and repay immediately.',
-    'Track the health factor of a small borrower position.',
-    'Compare the supply rate against the same asset on the next chain.',
-    'Exit when utilisation exceeds 90% and the rate curve steepens.',
-  ],
-  'Liquid Staking': [
-    'Stake the minimum amount and receive the liquid token.',
-    'Record the exchange rate daily and compare it to the native asset.',
-    'Use the liquid token in one LP to measure the real yield.',
-    'Track the validator set size and the average commission.',
-    'Compare the staking yield against the inflation rate.',
-    'Exit when the exchange rate diverges from the native asset by more than 1%.',
-  ],
-  Bridge: [
-    'Bridge the smallest amount and record the arrival time.',
-    'Compare the arrival time against the bridge fee.',
-    'Track the bridge volume weekly against the total TVL.',
-    'Check the multisig signer count and the timelock length.',
-    'Compare the bridge fee against the next bridge on the same route.',
-    'Exit when the bridge volume drops below the operating cost.',
-  ],
-  Gaming: [
-    'Play the smallest session and record the token earned.',
-    'Track the daily active users weekly.',
-    'Compare the token emission against the actual gameplay time.',
-    'Watch the treasury balance and the team vesting schedule.',
-    'Check the secondary market liquidity of the earned token.',
-    'Exit when the daily active users fall below 10% of the peak.',
-  ],
+  Yield: 1.1,
+  Index: 1.25,
 };
 
 function categoryMultiple(category: string): number {
-  return CATEGORY_MULTIPLES[category] ?? 1.0;
+  return CATEGORY_MULT[category] ?? 1.0;
 }
 
-function momentum(change7d: number): number {
+function momentumFactor(change7d: number): number {
   return 1 + 0.9 * change7d;
 }
 
-function freshness(listedAt: string, asOf: string): number {
-  const listed = new Date(listedAt).getTime();
-  const asOfTime = new Date(asOf).getTime();
-  if (Number.isNaN(listed) || Number.isNaN(asOfTime)) return 1.0;
-  const days = (asOfTime - listed) / 86_400_000;
-  if (days < 0) return 1.0;
+function freshnessFactor(listedAt: string, asOf: string): number {
+  const t = Date.parse(listedAt);
+  const ref = Date.parse(asOf);
+  if (!Number.isFinite(t) || !Number.isFinite(ref)) return 1;
+  const days = (ref - t) / 86_400_000;
+  if (days < 0) return 1;
   if (days <= 90) return 1.15;
-  return 1.0;
+  if (days <= 365) return 1.05;
+  return 1;
 }
 
 function chainSpread(chains: string[]): number {
-  if (chains.length >= 3) return 1.1;
-  if (chains.length === 2) return 1.05;
-  return 1.0;
+  const n = chains.length;
+  if (n >= 5) return 1.1;
+  if (n >= 3) return 1.05;
+  if (n >= 2) return 1.02;
+  return 1;
 }
 
-function impliedValue(row: Snapshot['protocols'][number], asOf: string): number {
-  const base = row.tvl_usd * categoryMultiple(row.category);
-  const value = base * momentum(row.change_7d) * freshness(row.listed_at, asOf) * chainSpread(row.chains);
-  const cap = 3 * row.tvl_usd;
-  return Math.min(value, cap);
+function impliedValue(p: Snapshot['protocols'][number], asOf: string): number {
+  const base = p.tvl_usd * categoryMultiple(p.category) * momentumFactor(p.change_7d) * freshnessFactor(p.listed_at, asOf) * chainSpread(p.chains);
+  return Math.min(base, 3 * p.tvl_usd);
 }
 
-function farmSteps(category: string): string[] {
-  return FARM_STEPS[category] ?? FARM_STEPS['Dexes'];
+function slugOf(w: { slug: string } | string): string {
+  if (typeof w === 'string') return w;
+  return w.slug || w.name || '';
+}
+
+function farmStepsFor(p: Snapshot['protocols'][number]): string[] {
+  const cat = p.category;
+  const steps: string[] = [];
+  if (cat === 'Dexes') {
+    steps.push('Open the pool page and record the 7-day volume and the fee tier in a sheet.');
+    steps.push('Deposit the two-sided liquidity the pool asks for, keeping a receipt of the tx id.');
+    steps.push('Collect the LP position id and the accrued fees every 24 hours for 14 days.');
+    steps.push('Watch the pool depth; exit when the depth drops below 60% of entry or the fee tier changes.');
+    steps.push('Log the exit price and the realized fee per dollar deposited.');
+    steps.push('Write the final number into the dossier: fees earned, impermanent loss, net return.');
+  } else if (cat === 'Perp') {
+    steps.push('Fund the account with the smallest amount the venue accepts and note the funding rate sign.');
+    steps.push('Open a position sized so a 10% move costs less than 2% of the account.');
+    steps.push('Record the funding rate every 8 hours and roll the position before expiry.');
+    steps.push('Close when the funding rate turns persistently negative against the position.');
+    steps.push('Rebalance the collateral if the maintenance margin passes 50% of the account.');
+    steps.push('Book the result: funding paid or received, fees, and the net PnL per dollar risked.');
+  } else if (cat === 'Restaking') {
+    steps.push('Read the slashing conditions and the AV list before depositing anything.');
+    steps.push('Deposit the smallest amount that activates the validator and record the deposit tx.');
+    steps.push('Track the AV rewards weekly and the operator uptime daily for 30 days.');
+    steps.push('Exit an AV when its reward share falls below the median of the AV list.');
+    steps.push('Withdraw when the unbonding period ends, keeping the withdrawal proof.');
+    steps.push('Tally the net rewards against the slashing risk taken and write it down.');
+  } else if (cat === 'Lending') {
+    steps.push('Supply the asset with the deepest borrow demand and note the utilization rate.');
+    steps.push('Record the supply APY daily for 14 days and the borrow APY beside it.');
+    steps.push('Borrow against the supplied collateral at a loan-to-value under 50%.');
+    steps.push('Repay the borrow when the utilization passes 90% or the APY inverts.');
+    steps.push('Withdraw the supply when the net APY drops below the risk-free rate you set.');
+    steps.push('Close the loop: interest earned minus the liquidation risk taken.');
+  } else if (cat === 'Liquid Staking') {
+    steps.push('Stake the smallest amount that earns the full rate and record the validator id.');
+    steps.push('Track the staking APY and the commission every 7 days for 60 days.');
+    steps.push('Delegate to a different validator if the commission exceeds the median by 20%.');
+    steps.push('Unstake when the commission passes your threshold or the rate halves.');
+    steps.push('Wait out the unbonding period and withdraw the principal plus rewards.');
+    steps.push('Write the net rate earned against the lockup you accepted.');
+  } else if (cat === 'Bridge') {
+    steps.push('Send the smallest amount across the bridge and time the transfer end to end.');
+    steps.push('Record the bridge fee and the arrival time on the destination chain.');
+    steps.push('Repeat the transfer three times to measure the variance in time and fee.');
+    steps.push('Exit when the bridge fee exceeds 0.5% of the amount or the time passes 30 minutes.');
+    steps.push('Compare the result with the next bridge on the same route.');
+    steps.push('Log the cheaper route and the fee you saved per transfer.');
+  } else if (cat === 'Gaming') {
+    steps.push('Play the trial mode and record the session length and the reward rate.');
+    steps.push('Deposit the smallest amount the game accepts and note the withdrawal rules.');
+    steps.push('Track the daily reward and the token price for 14 days.');
+    steps.push('Stop when the reward rate halves or the withdrawal queue passes 48 hours.');
+    steps.push('Withdraw the principal and the rewards in one transaction.');
+    steps.push('Write the net return against the time spent playing.');
+  } else {
+    steps.push('Read the product docs and note the reward source and the emission schedule.');
+    steps.push('Deposit the smallest amount that qualifies for the reward and record the tx.');
+    steps.push('Track the reward accrual daily for 14 days.');
+    steps.push('Exit when the reward rate drops below the threshold you set at entry.');
+    steps.push('Withdraw the principal and the accrued rewards.');
+    steps.push('Write the net return and the risk taken into the dossier.');
+  }
+  return steps;
 }
 
 export function parseSnapshot(raw: string): Snapshot {
   const data = JSON.parse(raw) as Snapshot;
-  if (!Array.isArray(data.protocols) || !Array.isArray(data.watchlist)) {
-    throw new Error('snapshot must carry protocols and watchlist');
-  }
+  if (!data || !Array.isArray(data.protocols)) throw new Error('snapshot: protocols must be an array');
+  if (!data.as_of) throw new Error('snapshot: as_of missing');
   return data;
 }
 
 export function buildRadar(snapshot: Snapshot): Radar {
-  const watchSlugs = new Set(snapshot.watchlist.map((w) => (typeof w === 'string' ? w : w.slug)));
+  const watch = new Set(snapshot.watchlist.map(slugOf));
   const rows: BoardRow[] = snapshot.protocols
-    .filter((p) => watchSlugs.has(p.slug))
+    .filter((p) => watch.has(p.slug))
     .map((p) => ({
       slug: p.slug,
       name: p.name,
@@ -152,50 +160,51 @@ export function buildRadar(snapshot: Snapshot): Radar {
       rank: 0,
       implied_value_usd: impliedValue(p, snapshot.as_of),
       tvl_usd: p.tvl_usd,
-      momentum: momentum(p.change_7d),
+      momentum: momentumFactor(p.change_7d),
       fee_30d_usd: p.fee_30d_usd,
       emissions: p.emissions,
-      farm_steps: farmSteps(p.category),
+      farm_steps: farmStepsFor(p),
     }));
 
-  rows.sort((a, b) => b.implied_value_usd - a.implied_value_usd || a.slug.localeCompare(b.slug));
-  let prev = -1;
-  let prevValue = -1;
-  rows.forEach((row, i) => {
-    if (row.implied_value_usd === prevValue) {
-      row.rank = prev;
-    } else {
-      row.rank = i + 1;
-      prev = i + 1;
-      prevValue = row.implied_value_usd;
-    }
+  rows.sort((a, b) => {
+    if (b.implied_value_usd !== a.implied_value_usd) return b.implied_value_usd - a.implied_value_usd;
+    return a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0;
   });
 
-  return {
-    rows,
-    model: {
-      formula: 'implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl',
-      category_multiples: CATEGORY_MULTIPLES,
-      caps: { implied: 3 },
-    },
-  };
+  let rank = 0;
+  let prev: number | null = null;
+  for (const row of rows) {
+    rank += 1;
+    if (prev !== null && row.implied_value_usd === prev) rank -= 1;
+    row.rank = rank;
+    prev = row.implied_value_usd;
+  }
+
+  return { as_of: snapshot.as_of, model: 'implied = tvl x category multiple x momentum x freshness x chain spread, capped at 3 x tvl', rows };
 }
 
-export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null {
-  const watchSlugs = new Set(snapshot.watchlist.map((w) => (typeof w === 'string' ? w : w.slug)));
+export function boardIssue(board: Radar, snapshot: Snapshot): string | null {
+  const watch = new Set(snapshot.watchlist.map(slugOf));
   const seen = new Set<string>();
-  let prevValue = Infinity;
-  for (const row of board) {
-    if (!watchSlugs.has(row.slug)) return `row ${row.slug} is not on the watchlist`;
+  if (board.rows.length < 1) return 'board is empty';
+  if (board.rows.length > 4000) return 'board has more than 4000 rows';
+  let prevRank = 0;
+  let prevValue = Number.POSITIVE_INFINITY;
+  for (const row of board.rows) {
+    if (!watch.has(row.slug)) return `row ${row.slug} is not on the watchlist`;
     if (seen.has(row.slug)) return `row ${row.slug} appears twice`;
     seen.add(row.slug);
-    if (row.implied_value_usd > prevValue) return `row ${row.slug} breaks the rank order`;
+    if (row.rank !== prevRank + 1) return `rank gap at ${row.slug}`;
+    if (row.implied_value_usd > prevValue) return `rank order broken at ${row.slug}`;
+    prevRank = row.rank;
     prevValue = row.implied_value_usd;
   }
-  if (seen.size !== watchSlugs.size) return 'the board does not cover the watchlist';
+  for (const slug of watch) {
+    if (!seen.has(slug)) return `watchlist slug ${slug} missing from the board`;
+  }
   return null;
 }
 
 export function dataScript(radar: Radar): string {
-  return `window.RADAR = ${JSON.stringify(radar)};\n`;
+  return `window.RADAR = ${JSON.stringify({ rows: radar.rows, model: radar.model })}\n`;
 }

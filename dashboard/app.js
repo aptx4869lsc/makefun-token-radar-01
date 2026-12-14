@@ -7,117 +7,91 @@
   var DATA = window.RADAR;
   if (!DATA) return;
   var app = document.getElementById('board');
-  var state = { q: '', category: 'all', sort: 'implied', dir: -1, selected: null };
+  var state = { q: '', category: 'all', selected: null };
 
   var usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  var pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
 
-  function el(tag, attrs, children) {
-    var node = document.createElement(tag);
-    if (attrs) {
-      Object.keys(attrs).forEach(function (k) {
-        if (k === 'class') node.className = attrs[k];
-        else if (k === 'text') node.textContent = attrs[k];
-        else node.setAttribute(k, attrs[k]);
-      });
-    }
-    (children || []).forEach(function (c) { node.appendChild(c); });
-    return node;
+  function money(n) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    return usd.format(n);
   }
 
-  function td(text, cls) {
-    var cell = el('td', { text: String(text) });
-    if (cls) cell.className = cls;
-    return cell;
+  function pct(n) {
+    if (n === null || n === undefined || !isFinite(n)) return '—';
+    return (n >= 0 ? '+' : '') + (n * 100).toFixed(1) + '%';
   }
 
-  function num(value) {
-    if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
-    return usd.format(value);
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
   }
 
-  function momentum(value) {
-    if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
-    return pct.format(value - 1);
+  function categories() {
+    var seen = {};
+    DATA.rows.forEach(function (r) { seen[r.category] = true; });
+    return Object.keys(seen).sort();
   }
 
   function visibleRows() {
-    var rows = DATA.rows.filter(function (r) {
+    return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0 && r.slug.indexOf(state.q) < 0) return false;
+      if (state.q && r.name.toLowerCase().indexOf(state.q) < 0 && r.slug.toLowerCase().indexOf(state.q) < 0) return false;
       return true;
     });
-    var key = state.sort;
-    rows.sort(function (a, b) {
-      var av = a[key], bv = b[key];
-      if (typeof av === 'string') return state.dir * av.localeCompare(bv);
-      return state.dir * (av - bv);
-    });
-    return rows;
   }
 
   function render() {
-    app.innerHTML = '';
-    app.appendChild(el('h1', { text: 'Token Radar' }));
-    app.appendChild(el('p', { class: 'sub', text: DATA.model.formula }));
-
-    var controls = el('div', { class: 'controls' }, [
-      el('input', { type: 'search', placeholder: 'Filter by name', value: state.q,
-        oninput: function (e) { state.q = e.target.value; render(); } }),
-      el('select', { onchange: function (e) { state.category = e.target.value; render(); } }, [
-        el('option', { value: 'all', text: 'All categories' }),
-      ].concat(DATA.model.category_multiples ? Object.keys(DATA.model.category_multiples).map(function (c) {
-        return el('option', { value: c, text: c });
-      }) : [])),
-    ]);
-    app.appendChild(controls);
-
     var rows = visibleRows();
-    var table = el('table', {}, [el('thead', {}, [el('tr', {}, [
-      el('th', { text: '#', onclick: function () { state.sort = 'rank'; state.dir = 1; render(); } }),
-      el('th', { text: 'Protocol', onclick: function () { state.sort = 'name'; state.dir = 1; render(); } }),
-      el('th', { text: 'Category', onclick: function () { state.sort = 'category'; state.dir = 1; render(); } }),
-      el('th', { text: 'Implied', onclick: function () { state.sort = 'implied_value_usd'; state.dir = -1; render(); } }),
-      el('th', { text: 'TVL', onclick: function () { state.sort = 'tvl_usd'; state.dir = -1; render(); } }),
-      el('th', { text: 'Momentum', onclick: function () { state.sort = 'momentum'; state.dir: -1; render(); } }),
-      el('th', { text: 'Farm', onclick: function () { state.sort = 'fee_30d_usd'; state.dir = -1; render(); } }),
-    ])])]);
-
-    var tbody = el('tbody');
-    rows.forEach(function (r) {
-      var tr = el('tr', { onclick: function () { openDrawer(r); } }, [
-        td(r.rank, 'num'),
-        td(r.name),
-        td(r.category),
-        td(num(r.implied_value_usd), 'num'),
-        td(num(r.tvl_usd), 'num'),
-        td(momentum(r.momentum), 'num'),
-        td(r.farm_steps.length + ' steps', 'farm'),
-      ]);
-      tbody.appendChild(tr);
+    var html = '<h1>Token Radar</h1>';
+    html += '<p class="model">' + esc(DATA.model) + '</p>';
+    html += '<div class="controls">';
+    html += '<input id="q" type="search" placeholder="Filter by name or slug" value="' + esc(state.q) + '">';
+    html += '<select id="cat">';
+    html += '<option value="all">All categories</option>';
+    categories().forEach(function (c) {
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
     });
-    table.appendChild(tbody);
-    app.appendChild(table);
-  }
-
-  function openDrawer(row) {
-    var drawer = document.getElementById('drawer');
-    if (!drawer) {
-      drawer = el('div', { id: 'drawer', class: 'drawer' });
-      document.body.appendChild(drawer);
+    html += '</select></div>';
+    html += '<table><thead><tr><th class="rank">Rank</th><th>Protocol</th><th>Category</th><th class="num">Implied</th><th class="num">TVL</th><th class="num">Momentum</th><th class="num">Fees 30d</th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      html += '<tr data-slug="' + esc(r.slug) + '">';
+      html += '<td class="rank">' + r.rank + '</td>';
+      html += '<td><strong>' + esc(r.name) + '</strong><div class="meta">' + esc(r.slug) + '</div></td>';
+      html += '<td>' + esc(r.category) + '</td>';
+      html += '<td class="num">' + money(r.implied_value_usd) + '</td>';
+      html += '<td class="num">' + money(r.tvl_usd) + '</td>';
+      html += '<td class="num ' + (r.momentum >= 1 ? 'pos' : 'neg') + '">' + pct(r.momentum - 1) + '</td>';
+      html += '<td class="num">' + money(r.fee_30d_usd) + '</td>';
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    if (state.selected) {
+      var row = DATA.rows.filter(function (r) { return r.slug === state.selected; })[0];
+      if (row) {
+        html += '<details open><h2>' + esc(row.name) + ' — farm plan</h2>';
+        html += '<p class="meta">Chains: ' + esc(row.chains.join(', ')) + ' · Emissions: ' + esc(row.emissions) + '</p>';
+        html += '<ol>';
+        row.farm_steps.forEach(function (s) { html += '<li>' + esc(s) + '</li>'; });
+        html += '</ol></details>';
+      }
     }
-    drawer.innerHTML = '';
-    drawer.appendChild(el('div', { class: 'panel' }, [
-      el('button', { class: 'close', text: 'Close', onclick: function () { drawer.classList.remove('open'); } }),
-      el('h2', { text: row.name }),
-      el('p', { text: row.category + ' · chains: ' + row.chains.join(', ') }),
-      el('p', { text: 'Implied value: ' + num(row.implied_value_usd) + ' · TVL: ' + num(row.tvl_usd) }),
-      el('p', { text: 'Momentum: ' + momentum(row.momentum) + ' · fees 30d: ' + num(row.fee_30d_usd) }),
-      el('p', { text: 'Emissions: ' + row.emissions }),
-      el('h3', { text: 'Farm plan' }),
-      el('ol', {}, row.farm_steps.map(function (s) { return el('li', { text: s }); })),
-    ]));
-    drawer.classList.add('open');
+    app.innerHTML = html;
+    app.removeAttribute('aria-busy');
+    document.getElementById('q').addEventListener('input', function (e) {
+      state.q = e.target.value;
+      render();
+    });
+    document.getElementById('cat').addEventListener('change', function (e) {
+      state.category = e.target.value;
+      render();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('tbody tr'), function (tr) {
+      tr.addEventListener('click', function () {
+        state.selected = tr.getAttribute('data-slug');
+        render();
+      });
+    });
   }
 
   render();

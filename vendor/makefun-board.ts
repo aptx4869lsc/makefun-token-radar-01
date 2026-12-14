@@ -14,46 +14,33 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-interface Caps { text_max_bytes: number; screenshots?: { max: number; max_bytes: number }; image_name?: RegExp }
+interface Caps { text_max_bytes: number; screenshot_max?: number; screenshot_max_bytes?: number }
 
 function readText(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
-function listFiles(dir: string): string[] {
-  const out: string[] = [];
+function walk(dir: string, out: { path: string; bytes: number }[]): void {
   for (const name of readdirSync(dir)) {
+    if (name.startsWith('.')) continue;
     const full = join(dir, name);
-    if (statSync(full).isFile()) out.push(full);
+    const st = statSync(full);
+    if (st.isDirectory()) walk(full, out);
+    else out.push({ path: full, bytes: st.size });
   }
-  return out;
-}
-
-function screenshotText(path: string): string {
-  const name = path.split(/[\\/]/).pop() ?? path;
-  return `screenshot: ${name}`;
 }
 
 export function buildDossier(dir: string, caps: Caps): string {
-  const screenshots: string[] = [];
-  const text: string[] = [];
-  const shotsDir = join(dir, 'screenshots');
-  try {
-    for (const file of listFiles(shotsDir)) {
-      if (caps.image_name && !caps.image_name.test(file.split(/[\\/]/).pop() ?? file)) continue;
-      screenshots.push(screenshotText(file));
-    }
-  } catch { /* no screenshots directory */ }
-
-  for (const file of listFiles(dir)) {
-    if (file.endsWith('.json') || file.endsWith('.js')) continue;
-    text.push(readText(file));
-  }
-
+  const files: { path: string; bytes: number }[] = [];
+  walk(dir, files);
+  const text = files
+    .filter((f) => f.bytes <= caps.text_max_bytes)
+    .map((f) => `--- ${f.path} (${f.bytes} bytes) ---\n${readText(f.path)}`)
+    .join('\n');
   const dossier = {
     schema: 'makefun/dossier/v1',
-    screenshots: screenshots.slice(0, caps.screenshots?.max ?? 4),
-    text: text.join('\n').slice(0, caps.text_max_bytes),
+    text,
+    files: files.map((f) => ({ path: f.path, bytes: f.bytes })),
   };
-  return `${JSON.stringify(dossier, null, 2)}\n`;
+  return JSON.stringify(dossier);
 }

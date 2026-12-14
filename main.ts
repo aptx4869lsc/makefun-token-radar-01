@@ -186,6 +186,6 @@ function copyFiles(from: string, to: string): string[] {
 }
 
 
-const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, image_name: IMAGE_NAME });
-writeFileSync(join(out, 'dossier.json'), typeof dossier === 'string' ? dossier : `${JSON.stringify(dossier)}\n`);
-writeFileSync(join(out, 'dossier.json'), typeof dossier === 'string' ? dossier : `${JSON.stringify(dossier)}\n`);
+const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
+writeFileSync(join(out, 'dossier.json'), dossier);
+writeFileSync(join(out, 'dossier.json'), dossier);
