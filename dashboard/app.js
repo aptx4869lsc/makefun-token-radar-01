@@ -12,10 +12,9 @@
 
   function usd(v) {
     if (v === null || v === undefined || !isFinite(v)) return '—';
-    var a = Math.abs(v);
-    if (a >= 1e9) return (v / 1e9).toFixed(2) + 'B';
-    if (a >= 1e6) return (v / 1e6).toFixed(2) + 'M';
-    if (a >= 1e3) return (v / 1e3).toFixed(2) + 'K';
+    if (Math.abs(v) >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+    if (Math.abs(v) >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+    if (Math.abs(v) >= 1e3) return (v / 1e3).toFixed(2) + 'K';
     return v.toFixed(2);
   }
 
@@ -36,77 +35,79 @@
     return Object.keys(seen).sort();
   }
 
-  function visible() {
+  function filtered() {
+    var q = state.q.toLowerCase();
     return DATA.rows.filter(function (r) {
       if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.q) {
-        var q = state.q.toLowerCase();
-        if (r.slug.toLowerCase().indexOf(q) < 0 && r.name.toLowerCase().indexOf(q) < 0) return false;
-      }
+      if (q && r.name.toLowerCase().indexOf(q) < 0 && r.slug.toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
   }
 
-  function rowHtml(r) {
-    var mom = r.momentum;
-    var momClass = mom === null ? '' : (mom >= 0 ? 'pos' : 'neg');
-    return '<tr data-slug="' + esc(r.slug) + '">' +
-      '<td class="rank">' + r.rank + '</td>' +
-      '<td><strong>' + esc(r.name) + '</strong><div class="cat">' + esc(r.category) + '</div></td>' +
-      '<td class="num">' + usd(r.implied_value_usd) + '</td>' +
-      '<td class="num">' + usd(r.tvl_usd) + '</td>' +
-      '<td class="num ' + momClass + '">' + pct(mom) + '</td>' +
-      '<td class="num">' + usd(r.fee_30d_usd) + '</td>' +
-      '<td>' + esc(r.chains.join(', ')) + '</td>' +
-      '</tr>';
-  }
-
   function render() {
-    var rows = visible();
-    var html = '<h1>Token Radar</h1>' +
-      '<p class="model">' + esc(DATA.model) + '</p>' +
-      '<div class="filters">' +
-      '<input id="q" type="search" placeholder="Filter by name or slug" value="' + esc(state.q) + '">' +
-      '<select id="cat"><option value="all">All categories</option>' +
-      categories().map(function (c) { return '<option' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
-      '</select></div>';
-
-    if (!rows.length) {
-      html += '<p class="loading">No protocol matches that filter.</p>';
-    } else {
-      html += '<table><thead><tr>' +
-        '<th>Rank</th><th>Protocol</th><th class="num">Implied</th>' +
-        '<th class="num">TVL</th><th class="num">Momentum</th>' +
-        '<th class="num">Fee 30d</th><th>Chains</th>' +
-        '</tr></thead><tbody>' +
-        rows.map(rowHtml).join('') +
-        '</tbody></table>';
-    }
-
-    if (state.selected) {
-      var r = DATA.rows.filter(function (x) { return x.slug === state.selected; })[0];
-      if (r) {
-        html += '<details class="farm" open><summary>' + esc(r.name) + ' — farm plan</summary>' +
-          '<ol>' + r.farm_steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ol>' +
-          '</details>';
-      }
-    }
-
-    app.setAttribute('aria-busy', 'false');
+    var rows = filtered();
+    var html = '<h1>Token Radar</h1>';
+    html += '<p class="sub">' + rows.length + ' pre-token protocols ranked by implied value, as of the snapshot.</p>';
+    html += '<div class="model"><strong>Model.</strong> <code>' + esc(DATA.model.formula) + '</code> — capped at ' + esc(DATA.model.caps.implied) + '.</div>';
+    html += '<table><thead><tr>';
+    html += '<th>#</th><th>Protocol</th><th>Category</th><th>Chains</th>';
+    html += '<th class="num">Implied</th><th class="num">TVL</th><th class="num">Momentum</th><th class="num">Fees 30d</th>';
+    html += '</tr></thead><tbody>';
+    rows.forEach(function (r) {
+      var mom = r.momentum === null ? '—' : (r.momentum >= 0 ? '<span class="pos">' + pct(r.momentum) + '</span>' : '<span class="neg">' + pct(r.momentum) + '</span>');
+      html += '<tr class="row" data-slug="' + esc(r.slug) + '">';
+      html += '<td class="num">' + r.rank + '</td>';
+      html += '<td>' + esc(r.name) + '</td>';
+      html += '<td>' + esc(r.category) + '</td>';
+      html += '<td>' + esc((r.chains || []).join(', ')) + '</td>';
+      html += '<td class="num">' + usd(r.implied_value_usd) + '</td>';
+      html += '<td class="num">' + usd(r.tvl_usd) + '</td>';
+      html += '<td class="num">' + mom + '</td>';
+      html += '<td class="num">' + usd(r.fee_30d_usd) + '</td>';
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    html += '<p class="sub" style="margin-top:12px">Filter: ';
+    html += '<input id="q" placeholder="search" value="' + esc(state.q) + '" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px"> ';
+    html += '<select id="cat" style="padding:6px 8px;border:1px solid var(--border);border-radius:6px">';
+    html += '<option value="all">All categories</option>';
+    categories().forEach(function (c) {
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' + esc(c) + '</option>';
+    });
+    html += '</select></p>';
     app.innerHTML = html;
-
+    app.removeAttribute('aria-busy');
     var q = document.getElementById('q');
     var cat = document.getElementById('cat');
     if (q) q.addEventListener('input', function () { state.q = q.value; render(); });
     if (cat) cat.addEventListener('change', function () { state.category = cat.value; render(); });
-
-    app.querySelectorAll('tbody tr').forEach(function (tr) {
-      tr.addEventListener('click', function () {
-        state.selected = tr.getAttribute('data-slug');
-        render();
-      });
+    app.querySelectorAll('tr.row').forEach(function (tr) {
+      tr.addEventListener('click', function () { open(tr.getAttribute('data-slug')); });
     });
   }
 
+  function open(slug) {
+    var r = DATA.rows.filter(function (x) { return x.slug === slug; })[0];
+    if (!r) return;
+    state.selected = slug;
+    var d = document.getElementById('drawer');
+    if (!d) {
+      d = document.createElement('aside');
+      d.id = 'drawer';
+      d.className = 'drawer';
+      document.body.appendChild(d);
+    }
+    var html = '<button class="close" aria-label="close">×</button>';
+    html += '<h2>' + esc(r.name) + '</h2>';
+    html += '<div class="meta">' + esc(r.slug) + ' · ' + esc(r.category) + ' · rank ' + r.rank + '</div>';
+    html += '<div class="meta">Implied ' + usd(r.implied_value_usd) + ' · TVL ' + usd(r.tvl_usd) + ' · Momentum ' + pct(r.momentum) + '</div>';
+    html += '<div class="meta">Farm plan:</div>';
+    html += '<ol>';
+    (r.farm_steps || []).forEach(function (s) { html += '<li>' + esc(s) + '</li>'; });
+    html += '</ol>';
+    d.innerHTML = html;
+    d.querySelector('.close').addEventListener('click', function () { d.remove(); });
+  }
+
   render();
-}());
+})();

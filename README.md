@@ -14,12 +14,7 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 ## Model
 
 `implied = tvl x category multiple x momentum x freshness x chain spread`, capped
-at `3 x tvl`. Category multiples: Restaking 1.7, Perp 1.6, Dexes 1.55, Liquid
-Staking 1.35, Lending 1.2, Bridge 1.0, Gaming 0.75. Momentum is
-`1 + 0.9 * change_7d`. Freshness rewards listings inside 90 days with 1.15x.
-
-## Layout
-
-- `main.ts` — entrypoint, scoring, board, data.js, dossier.
-- `dashboard/` — static page, no framework, no network.
-- `vendor/makefun-board.ts` — make.fun's dossier library.
+at `3 x mcap`. Category multiples: Dexes 1.55, Perp 1.6, Restaking 1.7, Lending
+1.2, Liquid Staking 1.35, Bridge 1.0, Gaming 0.75. Momentum is `1 + 0.9 *
+change_7d`. Freshness rewards listings inside 90 days with 1.15x. Chain spread
+is a small bonus for multi-chain deployments.
