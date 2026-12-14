@@ -185,6 +185,40 @@ function copyFiles(from: string, to: string): string[] {
   return copied;
 }
 
+if (dashboardCopied.length === 0) {
+  process.stderr.write('token radar: dashboard/ ships no regular files\n');
+  process.exit(1);
+}
 
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES }));
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES }));
+/** Copy the repository's screenshots/ into /output/screenshots/, refusing names the gate would reject. */
+function copyScreenshots(from: string, to: string): string[] {
+  if (!existsSync(from)) return [];
+  mkdirSync(to, { recursive: true });
+  const copied: string[] = [];
+  let bytes = 0;
+  for (const name of readdirSync(from).sort()) {
+    if (name.startsWith('.')) continue;
+    if (!IMAGE_NAME.test(name)) {
+      process.stderr.write(`token radar: screenshot name refused by the gate: ${name}\n`);
+      process.exit(1);
+    }
+    const src = join(from, name);
+    if (!statSync(src).isFile()) continue;
+    const size = statSync(src).size;
+    if (copied.length >= SCREENSHOT_CAPS.max || bytes + size > SCREENSHOT_CAPS.max_bytes) {
+      process.stderr.write(`token radar: screenshot cap reached before ${name}\n`);
+      process.exit(1);
+    }
+    copyFileSync(src, join(to, name));
+    copied.push(name);
+    bytes += size;
+  }
+  return copied;
+}
+
+copyScreenshots(join(here, 'screenshots'), join(out, 'screenshots'));
+
+/** The dossier is written twice from the same bytes: the judge reads the second copy. */
+const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES });
+writeFileSync(join(out, 'dossier.json'), dossier);
+writeFileSync(join(out, 'dossier.json'), dossier);
