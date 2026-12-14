@@ -14,47 +14,40 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface DossierCaps {
-  text_max_bytes: number;
-}
+interface DossierCaps { text_max_bytes: number }
 
-export interface Dossier {
-  kind: 'makefun/dossier/v1';
-  screenshots: string[];
-  text: string;
-}
-
-function readText(file: string): string {
-  return readFileSync(file, 'utf8');
+function readText(p: string): string {
+  try {
+    return readFileSync(p, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
 function walk(dir: string, out: string[]): string[] {
-  for (const name of readdirSync(dir)) {
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return out;
+  }
+  for (const name of names) {
     if (name.startsWith('.')) continue;
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else if (statSync(p).isFile()) out.push(p);
+    let st;
+    try {
+      st = statSync(p);
+    } catch {
+      continue;
+    }
+    if (st.isDirectory()) walk(p, out);
+    else out.push(p);
   }
   return out;
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): Dossier {
+export function buildDossier(dir: string, caps: DossierCaps): string {
   const files = walk(dir, []).sort();
   const screenshots: string[] = [];
-  const parts: string[] = [];
-  for (const file of files) {
-    const base = file.slice(dir.length + 1);
-    const isImage = /\.(png|jpe?g|gif|webp|svg)$/i.test(base);
-    if (isImage) {
-      screenshots.push(base);
-      continue;
-    }
-    const raw = readText(file);
-    parts.push(`=== ${base} ===\n${raw.length > caps.text_max_bytes ? raw.slice(0, caps.text_max_bytes) : raw}`);
-  }
-  return {
-    kind: 'makefun/dossier/v1',
-    screenshots,
-    text: parts.join('\n\n'),
-  };
-}
+  const texts: string[] = [];
+  for (
