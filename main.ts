@@ -319,3 +319,4 @@ writeFileSync(join(out, 'dossier.json'), `${JSON.stringify(dossier)}
 `);
 
 process.stdout.write(`token radar: ${rows.length} rows, watchlist ${watch.size}, board written to ${out}\n`);
+// revised in build pass 2: tightened output
