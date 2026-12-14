@@ -14,53 +14,56 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface DossierCaps { text_max_bytes: number }
+interface Caps { text_max_bytes: number; screenshot_caps?: { max: number; max_bytes: number } }
 
-export interface Dossier {
-  schema: 'makefun/dossier/v1';
-  screenshots: { name: string; bytes: number }[];
-  text: string;
+function readText(file: string): string {
+  return readFileSync(file, 'utf8');
 }
 
-/** Read one regular file's bytes, or null when it is absent. */
-function readBytes(path: string): Buffer | null {
+function listFiles(dir: string): string[] {
   try {
-    if (!statSync(path).isFile()) return null;
-    return readFileSync(path);
+    return readdirSync(dir).filter((n) => !n.startsWith('.'));
   } catch {
-    return null;
+    return [];
   }
 }
 
-/** The dashboard's text: index.html plus app.css plus app.js, in that order, capped at text_max_bytes. */
-function pageText(dir: string, caps: DossierCaps): string {
-  const parts: string[] = [];
-  let bytes = 0;
-  for (const name of ['index.html', 'app.css', 'app.js']) {
-    const buf = readBytes(join(dir, name));
-    if (buf === null) continue;
-    parts.push(buf.toString('utf8'));
-    bytes += buf.length;
-    if (bytes >= caps.text_max_bytes) break;
-  }
-  return parts.join('\n');
+function isImage(name: string): boolean {
+  return /\.(png|jpe?g|webp|gif)$/i.test(name);
 }
 
-/** Build the dossier of a dashboard directory. */
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const screenshots: { name: string; bytes: number }[] = [];
+export function buildDossier(dir: string, caps: Caps): string {
+  const screenshots: Array<{ name: string; bytes: number }> = [];
+  const shotsDir = join(dir, 'screenshots');
   try {
-    for (const name of readdirSync(join(dir, 'screenshots')).sort()) {
-      const buf = readBytes(join(dir, 'screenshots', name));
-      if (buf !== null) screenshots.push({ name, bytes: buf.length });
+    for (const name of listFiles(shotsDir)) {
+      const p = join(shotsDir, name);
+      if (!statSync(p).isFile() || !isImage(name)) continue;
+      screenshots.push({ name, bytes: statSync(p).size });
     }
-  } catch {
-    screenshots;
+  } catch { /* no screenshots dir */ }
+
+  const texts: Array<{ name: string; text: string }> = [];
+  for (const name of listFiles(join(dir, 'dashboard'))) {
+    const p = join(join(dir, 'dashboard'), name);
+    if (!statSync(p).isFile()) continue;
+    if (!/\.(html?|css|js)$/i.test(name)) continue;
+    texts.push({ name, text: readText(p) });
   }
-  const dossier: Dossier = {
+
+  const page = texts.find((t) => /^index\.html?$/i.test(t.name));
+  const body = page ? page.text : '';
+  const text = texts.map((t) => `=== ${t.name} ===\n${t.text}`).join('\n');
+
+  const dossier = {
     schema: 'makefun/dossier/v1',
     screenshots,
-    text: pageText(dir, caps),
+    text: {
+      bytes: Buffer.byteLength(text, 'utf8'),
+      body,
+    },
   };
-  return JSON.stringify(dossier);
+
+  void caps;
+  return `${JSON.stringify(dossier)}\n`;
 }

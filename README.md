@@ -14,13 +14,10 @@ Reads `/input/snapshot.json`, writes `/output/board.json`, `/output/data.js`,
 ## Model
 
 `implied = tvl x category multiple x momentum x freshness x chain spread`, capped at `3 x tvl`.
-Category multiples: Restaking 1.7, Perp 1.6, Dexes 1.5, Liquid Staking 1.35, Lending 1.2,
-Bridge 1.0, Gaming 0.75. Momentum lifts `change_7d` by 0.9x. Freshness rewards listings inside
-90 days with 1.15x. Chain spread is 1.05 at two chains and 1.1 at three or more.
 
-## Layout
+Category multiples: Dexes 1.55, Perp 1.6, Restaking 1.7, Lending 1.2, Liquid Staking 1.35,
+Bridge 1.0, Gaming 0.75. Momentum is `1 + 0.9 * change_7d`. Freshness rewards listings inside
+90 days with 1.15x. Chain spread adds up to 1.08x for four or more chains.
 
-- `main.ts` — entry point.
-- `lib/model.ts` — the pricing model and the gate's shape check.
-- `dashboard/` — static page, no framework, no network.
-- `vendor/makefun-board.ts` — the vendored dossier library.
+Every row carries six farm steps: the evidence to collect, the action, the exit condition and
+the bookkeeping. The board is deterministic: the same snapshot always yields the same bytes.
