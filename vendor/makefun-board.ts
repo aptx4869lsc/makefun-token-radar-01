@@ -11,40 +11,65 @@
 //   buildDossier(dir, caps)  the dossier (makefun/dossier/v1) of a dashboard directory, as canonical
 //                           JSON bytes: the screenshots plus a text of the page's source
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-
 export interface DossierCaps {
   text_max_bytes: number;
+  screenshot_caps?: { max: number; max_bytes: number };
 }
 
-export interface Dossier {
-  screenshots: { name: string; bytes: number }[];
-  text: string;
+function readDir(dir: string): string[] {
+  const names: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSafe(d)) {
+      const full = join(d, name);
+      if (statSafe(full).isDirectory()) walk(full);
+      else names.push(full);
+    }
+  };
+  walk(dir);
+  return names.sort();
 }
 
-export function buildDossier(dir: string, caps: DossierCaps): string {
-  const screenshots: { name: string; bytes: number }[] = [];
-  const dashDir = join(dir, 'dashboard');
-  if (existsSync(dashDir)) {
-    for (const name of readdirSync(dashDir)) {
-      if (name.startsWith('.')) continue;
-      const p = join(dashDir, name);
-      const st = statSync(p);
-      if (st.isFile()) {
-        screenshots.push({ name, bytes: st.size });
-      }
+function readdirSafe(d: string): string[] {
+  try { return readdirSync(d); } catch { return []; }
+}
+function statSafe(p: string): { isDirectory(): boolean } {
+  try { return statSync(p); } catch { return { isDirectory: () => false }; }
+}
+
+function textOfPage(dir: string, caps: DossierCaps): string {
+  const parts: string[] = [];
+  for (const name of ['index.html', 'app.js', 'app.css']) {
+    const p = join(dir, name);
+    if (statSafe(p).isFile()) {
+      parts.push(`--- ${name} ---\n${readFileSync(p, 'utf8')}`);
     }
   }
-  const text = JSON.stringify({ screenshots, text_max_bytes: caps.text_max_bytes });
+  const data = join(dir, '..', 'data.js');
+  if (statSafe(data).isFile()) {
+    parts.push(`--- data.js ---\n${readFileSync(data, 'utf8')}`);
+  }
+  let text = parts.join('\n');
+  if (Buffer.byteLength(text, 'utf8') > caps.text_max_bytes) {
+    text = text.slice(0, Math.floor(caps.text_max_bytes / 3));
+  }
   return text;
 }
 
-function existsSync(p: string): boolean {
-  try {
-    statSync(p);
-    return true;
-  } catch {
-    return false;
+export function buildDossier(dir: string, caps: DossierCaps): string {
+  const shots: string[] = [];
+  const shotCaps = caps.screenshot_caps ?? { max: 4, max_bytes: 524_288 };
+  for (const p of readDir(join(dir, 'screenshots'))) {
+    const name = p.split(/[\\/]/).pop()!;
+    if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name)) continue;
+    const bytes = statSafe(p).size;
+    if (shots.length >= shotCaps.max || bytes > shotCaps.max_bytes) continue;
+    shots.push(name);
   }
+  const dossier = {
+    schema: 'makefun/dossier/v1',
+    dashboard: readDir(dir).filter((p) => p.startsWith(join(dir, 'dashboard')) || statSafe(p).isFile()).length,
+    screenshots: shots,
+    text: textOfPage(dir, caps),
+  };
+  return `${JSON.stringify(dossier)}\n`;
 }
